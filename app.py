@@ -118,15 +118,27 @@ def serialize_datetime(value):
     return str(value)
 
 # ============ SECURITY: Password Hashing Functions ============
+def _in_thread(fn, *args):
+    """Run a slow CPU call (bcrypt takes ~0.25 s) in a real thread.
+
+    The server handles everyone on one event loop; without this, every login
+    froze all other students and teachers until the password check finished.
+    """
+    try:
+        from eventlet import tpool
+    except ImportError:
+        return fn(*args)
+    return tpool.execute(fn, *args)
+
 def hash_password(password):
     """Hash password using bcrypt"""
-    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    return _in_thread(bcrypt.hashpw, password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
 def verify_password(password, password_hash):
     """Verify password against bcrypt hash"""
     try:
-        return bcrypt.checkpw(password.encode('utf-8'), password_hash.encode('utf-8'))
-    except:
+        return _in_thread(bcrypt.checkpw, password.encode('utf-8'), password_hash.encode('utf-8'))
+    except Exception:
         return False
 
 # ============ Error Handlers ============
@@ -275,7 +287,7 @@ def sanitize_student_id(student_id):
 def normalize_code(value):
     return "\n".join(line.rstrip() for line in value.splitlines()).strip()
 
-def serialize_student(student_id, session_data, student_data=None):
+def serialize_student(student_id, session_data, student_data=None, versions=None):
     return {
         "student_id": student_id,
         "name": student_data.get("name", f"Student {student_id}") if student_data else f"Student {student_id}",
@@ -291,7 +303,7 @@ def serialize_student(student_id, session_data, student_data=None):
         "warning_count": session_data.get("warning_count", 0),
         # Per-type counts: tab_switches, copy_attempts, paste_attempts, ...
         **{col: session_data.get(col) or 0 for col in COUNTER_COLUMNS},
-        "versions": get_student_versions(student_id, 20),
+        "versions": get_student_versions(student_id, 20) if versions is None else versions,
         "current_file": session_data.get("current_file"),
         "classroom_id": student_data.get("classroom_id") if student_data else None,
         "last_run": last_run_payload(session_data),
@@ -423,6 +435,28 @@ def get_all_sessions(classroom_id=None):
         print(f"Roster query error: {e}")
         return {}
 
+def get_versions_for_students(student_ids, limit=5):
+    """The latest versions of each student, in one query: {student_id: [version, ...]}."""
+    result = {sid: [] for sid in student_ids}
+    if not student_ids:
+        return result
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT student_id, version, filename, saved_at, reason, language FROM (
+                    SELECT s.student_id, v.version, v.filename, v.saved_at, v.reason, v.language,
+                           ROW_NUMBER() OVER (PARTITION BY v.session_id ORDER BY v.saved_at DESC) AS n
+                    FROM versions v JOIN sessions s ON v.session_id = s.id
+                    WHERE s.student_id = ANY(%s)) latest
+                WHERE n <= %s ORDER BY saved_at DESC''', (list(student_ids), limit))
+            for sid, version, filename, saved_at, reason, language in cursor.fetchall():
+                result.setdefault(sid, []).append({"version": version, "filename": filename,
+                                                   "saved_at": serialize_datetime(saved_at),
+                                                   "reason": reason, "language": language})
+    except Exception as e:
+        print(f"Error in get_versions_for_students: {e}")
+    return result
+
 def get_student_versions(student_id, limit=20):
     try:
         with get_db() as conn:
@@ -477,16 +511,40 @@ def save_student_version(student_id, language, code, reason="autosave"):
         print(f"❌ Error saving version for {student_id}: {e}")
         return None
 
-def similarity_report(students):
-    student_items = [(sid, data) for sid, data in students.items() if normalize_code(data.get("code", ""))]
+SIMILARITY_INTERVAL = 15        # seconds between similarity checks per classroom
+_similarity_cache = {}          # classroom -> (time, top pairs)
+_pair_scores = {}               # (code, code) hashes -> score, while the code is unchanged
+
+def similarity_report(students, classroom_id=None):
+    """The five most similar pairs of programs in the class.
+
+    Comparing every pair is slow (about 0.1 s for 20 students), so it runs at
+    most every SIMILARITY_INTERVAL seconds per classroom, and pairs whose code
+    has not changed are not compared again.
+    """
+    key = str(classroom_id) if classroom_id is not None else None
+    cached = _similarity_cache.get(key) if key else None
+    if cached and time.time() - cached[0] < SIMILARITY_INTERVAL:
+        return cached[1]
+    if len(_pair_scores) > 20000:
+        _pair_scores.clear()
+    codes = [(sid, normalize_code(data.get("code", "") or "")) for sid, data in students.items()]
+    codes = [(sid, code, hash(code)) for sid, code in codes if code]
     pairs = []
-    for i, (left_id, left_data) in enumerate(student_items):
-        for right_id, right_data in student_items[i + 1:]:
-            ratio = SequenceMatcher(None, normalize_code(left_data.get("code", "")), 
-                                   normalize_code(right_data.get("code", ""))).ratio()
-            pairs.append({"students": [left_id, right_id], "score": round(ratio * 100, 1)})
+    for i, (left_id, left, left_hash) in enumerate(codes):
+        for right_id, right, right_hash in codes[i + 1:]:
+            pair_key = (left_hash, right_hash)
+            score = _pair_scores.get(pair_key)
+            if score is None:
+                score = round(SequenceMatcher(None, left, right).ratio() * 100, 1)
+                _pair_scores[pair_key] = score
+            pairs.append({"students": [left_id, right_id], "score": score})
+        socketio.sleep(0)       # let other students' events through between rows
     pairs.sort(key=lambda x: x["score"], reverse=True)
-    return pairs[:5]
+    top = pairs[:5]
+    if key:
+        _similarity_cache[key] = (time.time(), top)
+    return top
 
 VIOLATION_LABELS = [("tab_switches", "Tab switches"), ("copy_attempts", "Copy"),
                     ("paste_attempts", "Paste"), ("devtools_attempts", "Dev tools"),
@@ -494,9 +552,10 @@ VIOLATION_LABELS = [("tab_switches", "Tab switches"), ("copy_attempts", "Copy"),
 
 def teacher_payload(students, classroom_id=None):
     visible_students = {}
+    versions = get_versions_for_students(list(students), 5)
     for student_id, student in students.items():
-        visible_students[student_id] = serialize_student(student_id, student, student)
-        visible_students[student_id]["versions"] = get_student_versions(student_id, 5)
+        visible_students[student_id] = serialize_student(student_id, student, student,
+                                                         versions=versions.get(student_id, []))
     alerts = []
     for student_id, student in students.items():
         parts = [f"{label} {student.get(col) or 0}" for col, label in VIOLATION_LABELS
@@ -505,7 +564,7 @@ def teacher_payload(students, classroom_id=None):
             alerts.append({"student_id": student_id, "message": ", ".join(parts),
                           "timestamp": serialize_datetime(student.get("last_active"))})
     alerts.sort(key=lambda x: x.get("timestamp") or "", reverse=True)
-    return {"students": visible_students, "similarities": similarity_report(students), 
+    return {"students": visible_students, "similarities": similarity_report(students, classroom_id), 
             "alerts": alerts[:8], "generated_at": datetime.now(timezone.utc).isoformat()}
 
 
@@ -1799,41 +1858,70 @@ def session_student_id():
     return session.get("student_id")
 
 
+FILE_WRITE_INTERVAL = 10        # seconds; the code file is also written with every snapshot
+_last_file_write = {}
+
 @socketio.on("code_update")
 def on_code_update(data):
+    """Sent on every keystroke, so it must stay cheap: one query, no file write.
+
+    The database always has the latest code. The file on disk, the version
+    history and the full student state are updated with snapshots, which the
+    page sends after 4 seconds without typing (and on language change).
+    """
     student_id = session_student_id()
     if not student_id:
         return
-    session_data = get_or_create_session(student_id)
-    language = data.get("language", session_data.get("language", "python"))
+    language = data.get("language")
+    if language not in SUPPORTED_LANGUAGES:
+        language = None
     code = data.get("code", "")
-    save_current_code(student_id, language, code)
+    if not isinstance(code, str):
+        code = ""
     snapshot_requested = bool(data.get("snapshot"))
-    
+    now = datetime.now(timezone.utc)
+    snapshot_sql = ", last_saved = %(now)s, last_snapshot_at = %(now)s" if snapshot_requested else ""
+    sql = (f"""UPDATE sessions s SET language = COALESCE(%(language)s, s.language), code = %(code)s,
+                   status = 'active', last_active = %(now)s{snapshot_sql}
+               FROM students st WHERE s.student_id = %(sid)s AND st.student_id = s.student_id
+               RETURNING st.classroom_id, s.language""")
+    params = {"language": language, "code": code, "now": now, "sid": student_id}
+    row = None
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            now = datetime.now(timezone.utc)
-            if snapshot_requested:
-                cursor.execute('''UPDATE sessions SET language = %s, code = %s, status = %s, last_active = %s,
-                    last_saved = %s, last_snapshot_at = %s
-                    WHERE student_id = %s''',
-                    (language, code, 'active', now, now, now, student_id))
-            else:
-                cursor.execute('''UPDATE sessions SET language = %s, code = %s, status = %s, last_active = %s
-                    WHERE student_id = %s''',
-                    (language, code, 'active', now, student_id))
+            cursor.execute(sql, params)
+            row = cursor.fetchone()
             conn.commit()
+        if row is None:                         # no session row yet
+            get_or_create_session(student_id)
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute(sql, params)
+                row = cursor.fetchone()
+                conn.commit()
     except Exception as e:
         print(f"DB update error: {e}")
-    
+    if row is None:
+        return
+    classroom_id, language = row
+
+    if snapshot_requested or time.time() - _last_file_write.get(student_id, 0) >= FILE_WRITE_INTERVAL:
+        _last_file_write[student_id] = time.time()
+        try:
+            save_current_code(student_id, language, code)
+        except OSError as e:
+            print(f"Could not write the code file for {student_id}: {e}")
+
     if snapshot_requested:
         save_student_version(student_id, language, code, data.get("reason", "autosave"))
-    
-    student_account = get_student_account(student_id)
-    emit("student_state", {**serialize_student(student_id, get_or_create_session(student_id), student_account), 
-                          "snapshot_created": snapshot_requested}, room=student_id)
-    broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+        state = serialize_student(student_id, get_or_create_session(student_id), get_student_account(student_id))
+    else:
+        # Only what this keystroke changed; the page merges it into what it has.
+        state = {"code": code, "language": language, "status": "active",
+                 "last_active": serialize_datetime(now)}
+    emit("student_state", {**state, "snapshot_created": snapshot_requested}, room=student_id)
+    broadcast_teacher_state(classroom_id=classroom_id)
 
 @socketio.on("status_update")
 def on_status_update(data):

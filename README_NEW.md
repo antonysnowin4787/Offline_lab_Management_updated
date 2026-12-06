@@ -209,6 +209,21 @@ They take about 20 seconds and use only their own throwaway classrooms `ZZTEST1`
 
 Run them after every change, before a lab session.
 
+### Load test (a full lab)
+
+```
+venv\Scripts\python tests\load\run_load_test.py
+```
+Simulates 80 students in 4 classes for 2 minutes (needs Node.js): everyone logs in
+at once, types, saves, runs programs and triggers the odd warning while 4 teachers
+watch. It uses its own server on port 5098 and throwaway `ZZLOAD` classes, and prints
+timings. Options: `--students`, `--minutes`, `--keys-per-sec`, `--profile FILE`.
+
+Last result on the lab server (80 students, 2 min): keystroke saved p50 6 ms /
+p95 0.4 s, teacher sees typing p50 0.14 s / p95 0.5 s, program run p50 0.15 s,
+login p95 1.3 s, server CPU 44% average, 92 MB memory, no errors or dropped
+connections.
+
 ## Troubleshooting
 
 | Problem | What to check |
@@ -223,7 +238,6 @@ Run them after every change, before a lab session.
 
 ## Roadmap
 
-1. Load test with a full lab (80 students).
-2. Exam mode: it is only a stored flag today; nothing reads it yet.
+1. Exam mode: it is only a stored flag today; nothing reads it yet.
 
 Details are in `PROJECT_HANDOVER.md`.

@@ -459,7 +459,7 @@
     </main>
 
     <footer class="statusbar">
-        <span id="status-message">Workspace ready. Fullscreen is optional.</span>
+        <span id="status-message">Workspace ready.</span>
         <span id="last-save-label">No snapshot yet</span>
     </footer>
 
@@ -481,8 +481,6 @@
         let idleTimer = null;
         let warnings = initialStudent.warning_count || 0;
         let currentState = initialStudent;
-        let fullscreenAttempted = false;
-        let fullscreenRequired = true;
         let classroomInfo = null;
         let pendingCodeUpdate = null;
 
@@ -616,14 +614,6 @@
 
         }
 }
-
-        function tryImmediateFullscreen() {
-            if (fullscreenAttempted || document.fullscreenElement) {
-                return;
-            }
-            fullscreenAttempted = true;
-            enterFullscreen();
-        }
 
         function renderHistory(versions) {
             dom.historyList.innerHTML = '';
@@ -770,21 +760,6 @@
                 dom.runBtn.disabled = false;
             }
         }
-
-        async function forceFullscreen() {
-            if (fullscreenRequired && !document.fullscreenElement) {
-                setStatus('Entering fullscreen mode...');
-                await enterFullscreen();
-            }
-        }
-        
-        // Fullscreen needs a user gesture, so ask on the first click / key press
-        document.addEventListener('click', tryImmediateFullscreen, { once: true });
-        document.addEventListener('keydown', () => {
-            if (fullscreenRequired && !document.fullscreenElement) {
-                forceFullscreen();
-            }
-        }, { once: true });
 
         function updateClassroomDisplay() {
             if (classroomInfo && classroomInfo.name && classroomInfo.code) {
@@ -941,16 +916,85 @@
         window.addEventListener('blur', leftWorkspace);
         window.addEventListener('focus', backInWorkspace);
 
-        // Leaving fullscreen (only counted if the student was in fullscreen)
+        // ===== FULLSCREEN IS REQUIRED =====
+        // Before the first fullscreen: a cover blocks the workspace until the
+        // student clicks "Enter fullscreen" (browsers only allow fullscreen
+        // after a click). After that, leaving fullscreen is reported and the
+        // student has FULLSCREEN_GRACE_SECONDS to return, or is logged out.
+        const FULLSCREEN_GRACE_SECONDS = 5;
+        const fullscreenSupported = !!(document.documentElement.requestFullscreen
+            || document.documentElement.webkitRequestFullscreen);
         let wasFullscreen = false;
+        let fullscreenTimer = null;
+
+        function fullscreenOverlay() {
+            let el = document.getElementById('fullscreen-overlay');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'fullscreen-overlay';
+                el.style.cssText = 'position:fixed;inset:0;z-index:10000;display:none;flex-direction:column;'
+                    + 'align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;'
+                    + 'background:rgba(15,23,42,0.94);color:#fff;font-family:"Segoe UI",Tahoma,sans-serif;';
+                el.innerHTML = `
+                    <div id="fs-title" style="font-size:1.8rem;font-weight:700;"></div>
+                    <div id="fs-text" style="font-size:1.05rem;opacity:0.85;max-width:520px;"></div>
+                    <button id="fs-button" type="button" style="margin-top:8px;padding:12px 28px;font-size:1rem;
+                        font-weight:700;border:0;border-radius:12px;background:#10b981;color:#fff;cursor:pointer;">
+                        Enter fullscreen</button>`;
+                document.body.appendChild(el);
+                el.querySelector('#fs-button').addEventListener('click', enterFullscreen);
+            }
+            return el;
+        }
+
+        function showFullscreenOverlay(title, text, buttonLabel) {
+            const el = fullscreenOverlay();
+            el.querySelector('#fs-title').textContent = title;
+            el.querySelector('#fs-text').textContent = text;
+            el.querySelector('#fs-button').textContent = buttonLabel;
+            el.style.display = 'flex';
+        }
+
+        function hideFullscreenOverlay() {
+            const el = document.getElementById('fullscreen-overlay');
+            if (el) el.style.display = 'none';
+        }
+
+        function startFullscreenCountdown() {
+            clearInterval(fullscreenTimer);
+            let remaining = FULLSCREEN_GRACE_SECONDS;
+            const update = () => showFullscreenOverlay(
+                'You left fullscreen',
+                `Return to fullscreen within ${remaining} second${remaining === 1 ? '' : 's'} or you will be logged out. This was reported to your teacher.`,
+                'Return to fullscreen');
+            update();
+            fullscreenTimer = setInterval(() => {
+                remaining -= 1;
+                if (remaining > 0) { update(); return; }
+                clearInterval(fullscreenTimer);
+                isLoggingOut = true;   // no more warnings while leaving
+                window.location.href = '/logout?reason=fullscreen';
+            }, 1000);
+        }
+
         document.addEventListener('fullscreenchange', () => {
             if (document.fullscreenElement) {
                 wasFullscreen = true;
+                clearInterval(fullscreenTimer);
+                hideFullscreenOverlay();
+                focusEditor();
             } else if (wasFullscreen && !isLoggingOut) {
-                wasFullscreen = false;
                 reportViolation('warning_windowed', 'You left fullscreen - this was reported to your teacher');
+                startFullscreenCountdown();
             }
         });
+
+        if (fullscreenSupported) {
+            showFullscreenOverlay('Fullscreen required',
+                'This lab runs in fullscreen. Leaving fullscreen is reported to your teacher, '
+                + `and you will be logged out if you do not return within ${FULLSCREEN_GRACE_SECONDS} seconds.`,
+                'Enter fullscreen');
+        }
 
         document.addEventListener('contextmenu', (event) => {
             event.preventDefault();

@@ -813,6 +813,9 @@ def logout():
         except:
             pass
     session.clear()
+    if student_id and request.args.get("reason") == "fullscreen":
+        session["login_error"] = ("You were logged out for leaving fullscreen. "
+                                  "Your teacher can see this. Log in again to continue.")
     return redirect(url_for("index"))
 
 @app.route("/student/portal")

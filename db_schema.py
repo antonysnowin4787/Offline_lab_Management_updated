@@ -54,7 +54,11 @@ TABLES = [
         current_file TEXT,
         exam_mode TEXT DEFAULT 'default',
         active_socket_id TEXT,
-        online_status TEXT DEFAULT 'offline')''',
+        online_status TEXT DEFAULT 'offline',
+        copy_attempts INTEGER DEFAULT 0,
+        paste_attempts INTEGER DEFAULT 0,
+        devtools_attempts INTEGER DEFAULT 0,
+        fullscreen_exits INTEGER DEFAULT 0)''',
 
     '''CREATE TABLE IF NOT EXISTS versions (
         id SERIAL PRIMARY KEY,
@@ -75,7 +79,25 @@ MIGRATIONS = [
     "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS online_status TEXT DEFAULT 'offline'",
     "ALTER TABLE classrooms ADD COLUMN IF NOT EXISTS teacher_id INTEGER "
     "REFERENCES teachers(id) ON DELETE SET NULL",
+    # Per-type violation counters shown on the teacher dashboard
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS copy_attempts INTEGER DEFAULT 0",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS paste_attempts INTEGER DEFAULT 0",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS devtools_attempts INTEGER DEFAULT 0",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS fullscreen_exits INTEGER DEFAULT 0",
 ]
+
+# What the student page reports -> the counter column it increments.
+# Shared by app.py so the list of tracked violations lives in one place.
+VIOLATION_COLUMNS = {
+    "tab_switched": "tab_switches",
+    "copy_attempt": "copy_attempts",
+    "cut_attempt": "copy_attempts",
+    "paste_attempt": "paste_attempts",
+    "devtools_attempt": "devtools_attempts",
+    "warning_windowed": "fullscreen_exits",
+}
+COUNTER_COLUMNS = ["tab_switches", "copy_attempts", "paste_attempts",
+                   "devtools_attempts", "fullscreen_exits"]
 
 INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_versions_session_version ON versions(session_id, version)',

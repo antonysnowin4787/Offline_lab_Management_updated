@@ -195,7 +195,6 @@
         .student-card:hover { transform: translateY(-4px); border-color: rgba(59, 130, 246, 0.4); box-shadow: 0 28px 70px rgba(59, 130, 246, 0.12); }
         .student-card.selected { border-color: rgba(59, 130, 246, 0.5); box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.2); }
         .student-card.warning { border-color: rgba(220, 118, 118, 0.4); }
-        .student-card.locked { border-color: rgba(245, 158, 11, 0.4); }
 
         .student-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
         .student-head h3 { margin: 0; font-size: 1rem; }
@@ -219,7 +218,7 @@
             white-space: pre-wrap; line-height: 1.5;
         }
 
-        .actions { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .actions { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
         button {
             border: 1.5px solid rgba(139, 92, 246, 0.2); border-radius: 12px; padding: 10px 12px;
@@ -462,7 +461,7 @@
                     </div>
                 </div>
             </div>
-            <p>Welcome, {{ teacher_name }}. Watch live student activity, inspect code, review alerts, verify progress, and lock submissions from one place.</p>
+            <p>Welcome, {{ teacher_name }}. Watch live student activity, inspect code, review alerts, verify progress, and see copy / paste / tab-switch attempts from one place.</p>
             <div class="top-actions">
                 <button id="exam-mode-btn" type="button" class="btn-warn" style="padding:8px 14px;border-radius:999px;font-size:0.82rem;font-weight:700;">🔒 Exam Mode: OFF</button>
                 <button id="clear-all-btn" type="button" class="btn-danger-small">🗑️ Clear All Sessions</button>
@@ -513,7 +512,7 @@
                 </div>
                 <div class="overview-grid">
                     <div>
-                        <div class="panel-header"><h2>Recent Alerts</h2><span>Warnings and locks</span></div>
+                        <div class="panel-header"><h2>Recent Alerts</h2><span>Tab switches, copy, paste, dev tools</span></div>
                         <div id="alert-list" class="alert-list"></div>
                     </div>
                     <div>
@@ -550,7 +549,6 @@
                 <div class="detail-actions">
                     <button id="inspect-btn" type="button">🔍 Inspect Code</button>
                     <button id="verify-btn" class="btn-primary" type="button">✓ Verify</button>
-                    <button id="lock-btn" class="btn-danger" type="button">🔒 Lock</button>
                 </div>
 
                 <div class="detail-actions" style="border-top:0; padding-top:0;">
@@ -764,7 +762,6 @@
         </div>
         <div class="inspect-actions">
             <button id="inspect-verify-btn" class="btn-primary" type="button">✓ Verify Submission</button>
-            <button id="inspect-lock-btn" class="btn-danger" type="button">🔒 Lock Student</button>
             <button id="inspect-run-btn" type="button" style="background:#8b5cf6;color:white;border:none;padding:8px 16px;border-radius:8px;cursor:pointer;font-weight:600;">▶ Run Code</button>
             <button id="inspect-refresh-btn" type="button">🔄 Refresh</button>
         </div>
@@ -809,7 +806,6 @@
         detailCode:             document.getElementById('detail-code'),
         inspectBtn:             document.getElementById('inspect-btn'),
         verifyBtn:              document.getElementById('verify-btn'),
-        lockBtn:                document.getElementById('lock-btn'),
         resetBtn:               document.getElementById('reset-btn'),
         deleteBtn:              document.getElementById('delete-btn'),
         boxViewBtn:             document.getElementById('box-view-btn'),
@@ -835,7 +831,6 @@
         inspectCodeLength:      document.getElementById('inspect-code-length'),
         inspectInfoGrid:        document.getElementById('inspect-info-grid'),
         inspectVerifyBtn:       document.getElementById('inspect-verify-btn'),
-        inspectLockBtn:         document.getElementById('inspect-lock-btn'),
         inspectRefreshBtn:      document.getElementById('inspect-refresh-btn'),
         examModeBtn:            document.getElementById('exam-mode-btn'),
         examModeModal:          document.getElementById('exam-mode-modal'),
@@ -927,7 +922,7 @@
     function renderAlerts(alerts) {
         dom.alertList.innerHTML = '';
         if (!alerts.length) {
-            dom.alertList.innerHTML = '<div class="alert-item"><strong>No active alerts</strong><span>Warnings, fullscreen exits, and locked submissions will appear here.</span></div>';
+            dom.alertList.innerHTML = '<div class="alert-item"><strong>No active alerts</strong><span>Tab switches, copy/paste, dev tools and fullscreen exits will appear here.</span></div>';
             return;
         }
         alerts.forEach((alert) => {
@@ -969,6 +964,22 @@
         return header;
     }
 
+    // What the student page reports, as counted by the server (see db_schema.py)
+    const VIOLATIONS = [
+        ['tab_switches',      'Tab switches'],
+        ['copy_attempts',     'Copy'],
+        ['paste_attempts',    'Paste'],
+        ['devtools_attempts', 'Dev tools'],
+        ['fullscreen_exits',  'Left fullscreen'],
+    ];
+
+    function violationBadges(student) {
+        return VIOLATIONS.map(([key, label]) => {
+            const n = student[key] || 0;
+            return createBadge(`${label} ${n}`, n ? 'bad' : '');
+        }).join('');
+    }
+
     function renderStudentCard(student) {
         const selected = selectedStudentId === student.student_id ? 'selected' : '';
         const card = document.createElement('article');
@@ -976,7 +987,6 @@
             'student-card',
             viewMode === 'list' ? 'list-item' : '',
             selected,
-            student.locked ? 'locked' : '',
             statusBadge(student) === 'bad' ? 'warning' : ''
         ].filter(Boolean).join(' ');
 
@@ -989,9 +999,8 @@
                 <div>${createBadge(student.online_status === 'online' ? 'online' : 'offline', statusBadge(student))}</div>
             </div>
             <div class="badge-row">
-                ${createBadge(`Warnings ${student.warning_count || 0}`, (student.warning_count || 0) ? 'bad' : '')}
                 ${createBadge(student.verified ? 'Verified ✓' : 'Pending Verification', student.verified ? 'good' : 'warn')}
-                ${createBadge(student.locked ? '🔒 Locked' : 'Unlocked', student.locked ? 'warn' : 'good')}
+                ${violationBadges(student)}
             </div>
             <div class="preview">${(student.code || '// No code yet').replace(/</g, '&lt;')}</div>
             <div class="actions">
@@ -1000,10 +1009,6 @@
                         data-action="verify" data-student="${student.student_id}"
                         ${student.verified ? 'disabled title="Already verified"' : ''}>
                     ${student.verified ? '✓ Verified' : '✓ Verify'}
-                </button>
-                <button type="button" class="${student.locked ? 'btn-warn' : 'btn-danger'}"
-                        data-action="${student.locked ? 'unlock' : 'lock'}" data-student="${student.student_id}">
-                    ${student.locked ? '🔓 Unlock' : '🔒 Lock'}
                 </button>
             </div>
         `;
@@ -1088,8 +1093,6 @@
             dom.detailMetaGrid.innerHTML  = '';
             dom.detailVersions.innerHTML  = '';
             dom.detailCode.textContent    = '// No student selected yet.';
-            dom.lockBtn.textContent       = '🔒 Lock';
-            dom.lockBtn.className         = 'btn-danger';
             dom.verifyBtn.textContent     = '✓ Verify';
             dom.verifyBtn.disabled        = false;
             return;
@@ -1102,17 +1105,12 @@
         dom.verifyBtn.textContent = student.verified ? '✓ Already Verified' : '✓ Verify';
         dom.verifyBtn.disabled    = student.verified;
 
-        dom.lockBtn.textContent = student.locked ? '🔓 Unlock' : '🔒 Lock';
-        dom.lockBtn.className   = student.locked ? 'btn-warn' : 'btn-danger';
-
         const meta = [
             ['Status', student.online_status === 'online' ? '🟢 Online' : '🔴 Offline'],
             ['Activity', student.status],
             ['Language', student.language || 'python'],
-            ['Warnings', student.warning_count || 0],
-            ['Tab switches', student.tab_switches || 0],
+            ...VIOLATIONS.map(([key, label]) => [label, student[key] || 0]),
             ['Verified', student.verified ? `Yes ✓ — ${formatTimestamp(student.verified_at)}` : '⏳ Pending'],
-            ['Locked', student.locked ? '🔒 Yes' : '✓ No']
         ];
 
         dom.detailMetaGrid.innerHTML = meta.map(([label, value]) => `
@@ -1139,10 +1137,15 @@
     function applyTeacherState(payload) {
         const incoming = payload.students || {};
 
-        const newLocks = [];
+        const newViolations = [];
         Object.values(incoming).forEach((newS) => {
             const oldS = students.get(newS.student_id);
-            if (oldS && !oldS.locked && newS.locked) newLocks.push(newS);
+            if (!oldS) return;
+            VIOLATIONS.forEach(([key, label]) => {
+                if ((newS[key] || 0) > (oldS[key] || 0)) {
+                    newViolations.push({ student: newS, message: `${label} (${newS[key]} total)` });
+                }
+            });
         });
 
         const prevVerified = new Map();
@@ -1173,7 +1176,7 @@
             renderDetail(null);
         }
 
-        newLocks.forEach(s => { addNotification(s); showToast(s); });
+        newViolations.forEach(v => { addNotification(v.student, v.message); showToast(v.student, v.message); });
     }
 
     // ─────────────────────────────────────────────
@@ -1225,7 +1228,6 @@
         const statusColor = student.online_status === 'online' ? 'var(--good)' : 'var(--bad)';
         const warnColor   = (student.warning_count || 0) > 0 ? 'var(--bad)' : 'var(--good)';
         const verifyColor = student.verified ? 'var(--good)' : 'var(--warn)';
-        const lockColor   = student.locked   ? 'var(--bad)'  : 'var(--good)';
 
         dom.inspectInfoGrid.innerHTML = `
             <div class="inspect-info-item">
@@ -1252,10 +1254,11 @@
                 <strong>Verification</strong>
                 <span style="color:${verifyColor}">${student.verified ? '✓ Verified' : '⏳ Pending Verification'}</span>
             </div>
+            ${VIOLATIONS.map(([key, label]) => `
             <div class="inspect-info-item">
-                <strong>Submission Lock</strong>
-                <span style="color:${lockColor}">${student.locked ? '🔒 Locked' : '✓ Unlocked'}</span>
-            </div>
+                <strong>${label}</strong>
+                <span style="color:${(student[key] || 0) ? 'var(--bad)' : 'var(--good)'}">${student[key] || 0}</span>
+            </div>`).join('')}
             <div class="inspect-info-item">
                 <strong>Last Active</strong>
                 <span>${formatTimestamp(student.last_active)}</span>
@@ -1277,14 +1280,6 @@
             dom.inspectVerifyBtn.textContent = '✓ Verify Submission';
             dom.inspectVerifyBtn.disabled    = false;
             dom.inspectVerifyBtn.className   = 'btn-primary';
-        }
-
-        if (student.locked) {
-            dom.inspectLockBtn.textContent = '🔓 Unlock Student';
-            dom.inspectLockBtn.className   = 'btn-warn';
-        } else {
-            dom.inspectLockBtn.textContent = '🔒 Lock Student';
-            dom.inspectLockBtn.className   = 'btn-danger';
         }
     }
 
@@ -1310,12 +1305,6 @@
                 student.verified    = true;
                 student.verified_at = new Date().toISOString();
                 showToastMessage('Verified', `${studentId} marked as verified ✓`, 'good');
-            } else if (action === 'lock') {
-                student.locked = true;
-                showToastMessage('Locked', `${studentId} submission locked 🔒`, 'good');
-            } else if (action === 'unlock') {
-                student.locked = false;
-                showToastMessage('Unlocked', `${studentId} submission unlocked 🔓`, 'good');
             }
 
             renderGrid();
@@ -1359,8 +1348,8 @@
     // ─────────────────────────────────────────────
     // Notifications
     // ─────────────────────────────────────────────
-    function addNotification(student) {
-        notifications.unshift({ id: Date.now() + Math.random(), studentId: student.student_id, studentName: student.name, message: 'Submission locked due to excessive warnings.', time: new Date() });
+    function addNotification(student, message) {
+        notifications.unshift({ id: Date.now() + Math.random(), studentId: student.student_id, studentName: student.name, message, time: new Date() });
         updateNotificationUI();
     }
 
@@ -1380,7 +1369,7 @@
                     <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
                 </div>
                 <div class="notification-content">
-                    <strong>Student ${n.studentId} Locked</strong>
+                    <strong>Student ${n.studentId}</strong>
                     <p>${n.studentName} — ${n.message}</p>
                     <span class="notification-time">${n.time.toLocaleTimeString()}</span>
                 </div>
@@ -1389,7 +1378,7 @@
         });
     }
 
-    function showToast(student) {
+    function showToast(student, message) {
         const toast = document.createElement('div');
         toast.className = 'toast';
         toast.innerHTML = `
@@ -1397,8 +1386,8 @@
                 <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
             </div>
             <div class="toast-message">
-                <strong>Student ${student.student_id} Locked</strong>
-                <span>${student.name} requires attention.</span>
+                <strong>Student ${student.student_id}</strong>
+                <span>${student.name}: ${message}</span>
             </div>
         `;
         dom.toastContainer.appendChild(toast);
@@ -1448,12 +1437,6 @@
         const student = students.get(selectedStudentId);
         if (student && student.verified) { showToastMessage('Info', 'Student is already verified', 'warn'); return; }
         sendTeacherAction(selectedStudentId, 'verify');
-    });
-
-    dom.lockBtn.addEventListener('click', () => {
-        if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
-        const student = students.get(selectedStudentId);
-        sendTeacherAction(selectedStudentId, student && student.locked ? 'unlock' : 'lock');
     });
 
     dom.resetBtn.addEventListener('click', async () => {
@@ -1510,12 +1493,6 @@
         const student = students.get(currentInspectStudentId);
         if (student && student.verified) { showToastMessage('Info', 'Already verified', 'warn'); return; }
         sendTeacherAction(currentInspectStudentId, 'verify');
-    });
-
-    dom.inspectLockBtn.addEventListener('click', () => {
-        if (!currentInspectStudentId) return;
-        const student = students.get(currentInspectStudentId);
-        sendTeacherAction(currentInspectStudentId, student && student.locked ? 'unlock' : 'lock');
     });
 
     dom.inspectRefreshBtn.addEventListener('click', () => {

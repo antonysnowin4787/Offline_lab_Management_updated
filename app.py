@@ -23,7 +23,7 @@ from pathlib import Path
 from contextlib import contextmanager
 import time
 from dotenv import load_dotenv
-from db_schema import init_db
+from db_schema import init_db, VIOLATION_COLUMNS, COUNTER_COLUMNS
 
 # Load environment variables from .env file
 load_dotenv()
@@ -193,20 +193,9 @@ def ensure_storage():
         with get_db() as conn:
             # Create / upgrade all tables, columns and indexes (see db_schema.py)
             init_db(conn)
-            cursor = conn.cursor()
-
-            # ============ SECURITY: Create default teacher with hashed password ============
-            cursor.execute('SELECT COUNT(*) FROM teachers WHERE username = %s', (DEFAULT_TEACHER_USERNAME,))
-            if cursor.fetchone()[0] == 0:
-                hashed = bcrypt.hashpw("12345".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-                cursor.execute('''INSERT INTO teachers (username, password_hash, display_name, is_admin)
-                    VALUES (%s, %s, %s, %s)''', 
-                    (DEFAULT_TEACHER_USERNAME, hashed, 
-                     DEFAULT_TEACHER_DISPLAY_NAME, True))
-                print("✅ Default teacher account created with hashed password")
-            
-            conn.commit()
-            print("✅ Database tables initialized successfully with security updates.")
+            # No accounts are created here: add them with reset_passwords.py,
+            # setup_db.py or the Admin page.
+            print("✅ Database tables initialized successfully.")
     except Exception as e:
         print(f"❌ Database Initialization Failed: {e}")
         print("   Make sure PostgreSQL is running!")
@@ -248,14 +237,14 @@ def serialize_student(student_id, session_data, student_data=None):
         "online_status": session_data.get("online_status", "offline"),
         "language": session_data.get("language", "python"),
         "code": session_data.get("code", ""),
-        "locked": session_data.get("locked", False),
         "verified": session_data.get("verified", False),
         "verified_at": serialize_datetime(session_data.get("verified_at")),
         "verified_by": session_data.get("verified_by"),
         "last_active": serialize_datetime(session_data.get("last_active")),
         "last_saved": serialize_datetime(session_data.get("last_saved")),
         "warning_count": session_data.get("warning_count", 0),
-        "tab_switches": session_data.get("tab_switches", 0),
+        # Per-type counts: tab_switches, copy_attempts, paste_attempts, ...
+        **{col: session_data.get(col) or 0 for col in COUNTER_COLUMNS},
         "versions": get_student_versions(student_id, 20),
         "current_file": session_data.get("current_file"),
         "classroom_id": student_data.get("classroom_id") if student_data else None,
@@ -283,7 +272,7 @@ def get_or_create_session(student_id):
             return dict(zip(columns, row))
     except Exception as e:
         print(f"DB Error in get_or_create_session: {e}")
-        return {"student_id": student_id, "code": "", "language": "python", "locked": False}
+        return {"student_id": student_id, "code": "", "language": "python"}
 
 def get_student_account(student_id):
     try:
@@ -311,68 +300,55 @@ def get_teacher_account(username):
     except:
         return None
 
+# Columns shared by the teacher roster queries below
+_ROSTER_SQL = '''SELECT s.student_id, s.name, s.classroom_id,
+        sess.status, sess.language, sess.code,
+        sess.verified, sess.verified_at, sess.verified_by,
+        sess.last_active, sess.last_saved, sess.warning_count,
+        sess.current_file, sess.online_status, ''' + ", ".join(
+            f"sess.{col}" for col in COUNTER_COLUMNS) + '''
+    FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id'''
+
+def _roster_rows(cursor):
+    """Turn roster query rows into {student_id: student dict}."""
+    columns = [desc[0] for desc in cursor.description]
+    students = {}
+    for row in cursor.fetchall():
+        data = dict(zip(columns, row))
+        students[data['student_id']] = {
+            "student_id": data['student_id'], "name": data['name'],
+            "status": data['status'] or 'idle',
+            "online_status": data['online_status'] or 'offline',
+            "language": data['language'] or 'python',
+            "code": data['code'] or '',
+            "verified": bool(data['verified']), "warning_count": data['warning_count'] or 0,
+            "current_file": data['current_file'],
+            "last_active": data['last_active'],
+            **{col: data[col] or 0 for col in COUNTER_COLUMNS},
+        }
+    return students
+
 def get_classroom_students(classroom_id):
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute('''SELECT s.student_id, s.name, s.classroom_id,
-                   sess.status, sess.language, sess.code, sess.locked,
-                   sess.verified, sess.verified_at, sess.verified_by,
-                   sess.last_active, sess.last_saved, sess.warning_count,
-                   sess.tab_switches, sess.current_file, sess.online_status
-            FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id
-            WHERE s.classroom_id = %s''', (classroom_id,))
-            students = {}
-            for row in cursor.fetchall():
-                columns = [desc[0] for desc in cursor.description]
-                data = dict(zip(columns, row))
-                students[data['student_id']] = {
-                    "student_id": data['student_id'], "name": data["name"],
-                    "status": data['status'] or 'idle',
-                    "online_status": data['online_status'] or 'offline',
-                    "language": data['language'] or 'python',
-                    "code": data['code'] or '', "locked": bool(data['locked']),
-                    "verified": bool(data['verified']), "warning_count": data['warning_count'] or 0,
-                    "current_file": data['current_file'],
-                }
-            return students
-    except:
+            cursor.execute(_ROSTER_SQL + ' WHERE s.classroom_id = %s', (classroom_id,))
+            return _roster_rows(cursor)
+    except Exception as e:
+        print(f"Roster query error: {e}")
         return {}
-        
+
 def get_all_sessions(classroom_id=None):
     try:
         with get_db() as conn:
             cursor = conn.cursor()
             if classroom_id:
-                cursor.execute('''SELECT s.student_id, s.name, s.classroom_id,
-                    sess.status, sess.language, sess.code, sess.locked,
-                    sess.verified, sess.verified_at, sess.verified_by,
-                    sess.last_active, sess.last_saved, sess.warning_count,
-                    sess.tab_switches, sess.current_file, sess.online_status
-                    FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id
-                    WHERE s.classroom_id = %s''', (classroom_id,))
+                cursor.execute(_ROSTER_SQL + ' WHERE s.classroom_id = %s', (classroom_id,))
             else:
-                cursor.execute('''SELECT s.student_id, s.name, s.classroom_id,
-                    sess.status, sess.language, sess.code, sess.locked,
-                    sess.verified, sess.verified_at, sess.verified_by,
-                    sess.last_active, sess.last_saved, sess.warning_count,
-                    sess.tab_switches, sess.current_file, sess.online_status
-                    FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id''')
-            students = {}
-            for row in cursor.fetchall():
-                columns = [desc[0] for desc in cursor.description]
-                data = dict(zip(columns, row))
-                students[data['student_id']] = {
-                    "student_id": data['student_id'], "name": data['name'],
-                    "status": data['status'] or 'idle', 
-                    "online_status": data['online_status'] or 'offline',
-                    "language": data['language'] or 'python',
-                    "code": data['code'] or '', "locked": bool(data['locked']),
-                    "verified": bool(data['verified']), "warning_count": data['warning_count'] or 0,
-                    "current_file": data['current_file'],
-                }
-            return students
-    except:
+                cursor.execute(_ROSTER_SQL)
+            return _roster_rows(cursor)
+    except Exception as e:
+        print(f"Roster query error: {e}")
         return {}
 
 def get_student_versions(student_id, limit=20):
@@ -439,6 +415,10 @@ def similarity_report(students):
     pairs.sort(key=lambda x: x["score"], reverse=True)
     return pairs[:5]
 
+VIOLATION_LABELS = [("tab_switches", "Tab switches"), ("copy_attempts", "Copy"),
+                    ("paste_attempts", "Paste"), ("devtools_attempts", "Dev tools"),
+                    ("fullscreen_exits", "Left fullscreen")]
+
 def teacher_payload(students, classroom_id=None):
     visible_students = {}
     for student_id, student in students.items():
@@ -446,11 +426,10 @@ def teacher_payload(students, classroom_id=None):
         visible_students[student_id]["versions"] = get_student_versions(student_id, 5)
     alerts = []
     for student_id, student in students.items():
-        if student.get("warning_count", 0) > 0:
-            alerts.append({"student_id": student_id, "message": f"{student.get('warning_count', 0)} warnings", 
-                          "timestamp": serialize_datetime(student.get("last_active"))})
-        if student.get("locked"):
-            alerts.append({"student_id": student_id, "message": "Submission locked", 
+        parts = [f"{label} {student.get(col) or 0}" for col, label in VIOLATION_LABELS
+                 if student.get(col)]
+        if parts:
+            alerts.append({"student_id": student_id, "message": ", ".join(parts),
                           "timestamp": serialize_datetime(student.get("last_active"))})
     alerts.sort(key=lambda x: x.get("timestamp") or "", reverse=True)
     return {"students": visible_students, "similarities": similarity_report(students), 
@@ -1406,9 +1385,7 @@ def run_code():
         return jsonify({"output": "", "error": f"Unsupported language: {language}"}), 400
     
     session_data = get_or_create_session(student_id)
-    if session_data.get("locked"):
-        return jsonify({"output": "", "error": "Your workspace is locked by the teacher."}), 200
-    
+
     try:
         output, error, return_code = execute_code(language, code)
     except Exception as exc:
@@ -1520,9 +1497,6 @@ def on_code_update(data):
     if not student_id:
         return
     session_data = get_or_create_session(student_id)
-    if session_data.get("locked"):
-        emit("lock_control", {"locked": True, "message": "Locked by teacher."}, room=student_id)
-        return
     language = data.get("language", session_data.get("language", "python"))
     code = data.get("code", "")
     save_current_code(student_id, language, code)
@@ -1558,34 +1532,26 @@ def on_status_update(data):
     student_id = sanitize_student_id(data.get("student_id", ""))
     if not student_id:
         return
-    status = data.get("status", "idle")
-    cheating_statuses = {"tab_switched", "warning_windowed", "copy_attempt", "cut_attempt", 
-                        "paste_attempt", "shortcut_attempt", "devtools_attempt"}
+    status = str(data.get("status", "idle"))[:40]
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            if status in cheating_statuses:
-                # Atomic increment in DB to prevent race condition
-                cursor.execute('''UPDATE sessions SET 
-                    status = %s, 
+            column = VIOLATION_COLUMNS.get(status)
+            if column:
+                # Atomic increment of the total and of this violation's own counter.
+                # `column` comes from the fixed VIOLATION_COLUMNS map, never from the client.
+                cursor.execute(f'''UPDATE sessions SET
+                    status = %s,
                     last_active = %s,
-                    warning_count = warning_count + 1,
-                    locked = CASE WHEN warning_count + 1 >= 3 THEN TRUE ELSE locked END
-                    WHERE student_id = %s
-                    RETURNING warning_count, locked''', 
+                    warning_count = COALESCE(warning_count, 0) + 1,
+                    {column} = COALESCE({column}, 0) + 1
+                    WHERE student_id = %s''',
                     (status, datetime.now(timezone.utc), student_id))
             else:
-                cursor.execute('''UPDATE sessions SET status = %s, last_active = %s 
-                    WHERE student_id = %s
-                    RETURNING warning_count, locked''',
+                cursor.execute('''UPDATE sessions SET status = %s, last_active = %s
+                    WHERE student_id = %s''',
                     (status, datetime.now(timezone.utc), student_id))
-            row = cursor.fetchone()
             conn.commit()
-            
-            if row:
-                warning_count, locked = row
-                if locked:
-                    emit("lock_control", {"locked": True, "message": "Locked due to warnings."}, room=student_id)
     except Exception as e:
         print(f"Status update error: {e}")
         return
@@ -1600,28 +1566,23 @@ def on_teacher_action(data):
     student_id = sanitize_student_id(data.get("student_id", ""))
     action = data.get("action")
     teacher_name = data.get("teacher_name", session.get("teacher_name", "Teacher"))
-    if not student_id or action not in {"lock", "unlock", "verify"}:
+    # Locking was removed; "verify" is the only teacher action left.
+    if not student_id or action != "verify":
         return
     session_data = get_or_create_session(student_id)
-    locked = True if action == "lock" else False if action == "unlock" else session_data.get("locked", False)
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            if action == "verify":
-                cursor.execute('UPDATE sessions SET verified = TRUE, verified_at = %s, verified_by = %s WHERE student_id = %s', 
-                              (datetime.now(timezone.utc), teacher_name, student_id))
-                save_student_version(student_id, session_data.get("language", "python"), 
-                                   session_data.get("code", ""), "verified")
-            elif action == "unlock":
-                cursor.execute('UPDATE sessions SET locked = %s, warning_count = 0 WHERE student_id = %s', (False, student_id))
-            else:
-                cursor.execute('UPDATE sessions SET locked = %s WHERE student_id = %s', (locked, student_id))
+            cursor.execute('UPDATE sessions SET verified = TRUE, verified_at = %s, verified_by = %s WHERE student_id = %s',
+                          (datetime.now(timezone.utc), teacher_name, student_id))
+            save_student_version(student_id, session_data.get("language", "python"),
+                               session_data.get("code", ""), "verified")
             conn.commit()
-    except:
-        pass
+    except Exception as e:
+        print(f"Verify error: {e}")
     updated = get_or_create_session(student_id)
-    emit("lock_control", {"locked": bool(updated.get("locked")), "verified": bool(updated.get("verified")), 
-                         "message": "Locked." if updated.get("locked") else "Unlocked."}, room=student_id)
+    emit("student_state", serialize_student(student_id, updated, get_student_account(student_id)),
+         room=student_id)
     # Get classroom_id for this student and broadcast only to that classroom
     try:
         with get_db() as conn:

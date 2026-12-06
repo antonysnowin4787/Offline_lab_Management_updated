@@ -420,7 +420,6 @@
                     <span id="editor-subtitle">Editor ready</span>
                 </div>
                 <div class="pill-row">
-                    <div id="lock-pill" class="pill">Unlocked</div>
                     <div id="verify-pill" class="pill">Not verified</div>
                 </div>
             </div>
@@ -493,7 +492,6 @@
             runBtn: document.getElementById('run-btn'),
             fileLabel: document.getElementById('file-label'),
             editorSubtitle: document.getElementById('editor-subtitle'),
-            lockPill: document.getElementById('lock-pill'),
             verifyPill: document.getElementById('verify-pill'),
             connectionPill: document.getElementById('connection-pill'),
             activityPill: document.getElementById('activity-pill'),
@@ -650,24 +648,16 @@
             dom.fileLabel.textContent = currentState.current_file || fileNameForLanguage(currentState.language || 'python');
             dom.editorSubtitle.textContent = `Last active: ${formatTimestamp(currentState.last_active)}`;
             dom.lastSaveLabel.textContent = `Last save: ${formatTimestamp(currentState.last_saved)}`;
-            setPill(dom.lockPill, currentState.locked ? 'Locked' : 'Unlocked', currentState.locked ? 'warn' : 'good');
             setPill(dom.verifyPill, currentState.verified ? 'Verified' : 'Not verified', currentState.verified ? 'good' : 'warn');
             setPill(dom.warningPill, `Warnings: ${warnings}`, warnings ? 'bad' : '');
             setPill(dom.activityPill, `Status: ${currentState.status || 'idle'}`, currentState.status === 'active' ? 'good' : (currentState.status === 'idle' ? 'warn' : 'bad'));
 
-            setReadonly(!!currentState.locked);
             renderHistory(currentState.versions || []);
             
             if (!isTyping && editorReady) {
                 setCode(currentState.code || '');
             } else if (!editorReady) {
                 pendingCodeUpdate = currentState.code || '';
-            }
-
-            if (currentState.locked) {
-                showLockScreen("Screen locked by teacher.");
-            } else {
-                hideLockScreen();
             }
 
             if (editor && editorReady) {
@@ -690,7 +680,7 @@
         }
 
         function sendCodeUpdate(snapshot = false, reason = 'typing') {
-            if (!socket || currentState.locked) return;
+            if (!socket) return;
 
             const code = getCode();
             const language = dom.languageSelect.value;
@@ -715,10 +705,6 @@
         }
 
         function onEditorChange() {
-
-
-            if (currentState.locked) return;
-
             isTyping = true;
             setPill(dom.activityPill, 'Status: active', 'good');
             setStatus('Changes detected. Syncing live to teacher dashboard.');
@@ -740,11 +726,6 @@
         }
 
         async function runCode() {
-            if (currentState.locked) {
-                dom.terminalBody.textContent = '❌ Cannot run code – workspace is locked by teacher.';
-                return;
-            }
-
             const code = getCode();
             if (!code.trim()) {
                 dom.terminalBody.textContent = '⚠️ No code to execute.';
@@ -786,46 +767,7 @@
                 console.error('Execution error:', error);
                 dom.terminalBody.textContent = `🚫 Execution failed.\n${error}`;
             } finally {
-                dom.runBtn.disabled = !!currentState.locked;
-            }
-        }
-
-        function showLockScreen(message) {
-            let lockOverlay = document.getElementById('lock-overlay');
-            if (!lockOverlay) {
-                lockOverlay = document.createElement('div');
-                lockOverlay.id = 'lock-overlay';
-                lockOverlay.style.cssText = `
-                    position: fixed;
-                    top: 0;
-                    left: 0;
-                    width: 100vw;
-                    height: 100vh;
-                    background: rgba(0, 0, 0, 0.9);
-                    color: white;
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: center;
-                    align-items: center;
-                    z-index: 10000;
-                    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-                    font-size: 2rem;
-                    text-align: center;
-                `;
-                document.body.appendChild(lockOverlay);
-            }
-            lockOverlay.innerHTML = `
-                <div style="font-size: 4rem; margin-bottom: 20px;">🔒</div>
-                <div style="font-weight: bold; margin-bottom: 10px;">SCREEN LOCKED</div>
-                <div style="font-size: 1.2rem; opacity: 0.8;">${message}</div>
-            `;
-            lockOverlay.style.display = 'flex';
-        }
-
-        function hideLockScreen() {
-            const lockOverlay = document.getElementById('lock-overlay');
-            if (lockOverlay) {
-                lockOverlay.style.display = 'none';
+                dom.runBtn.disabled = false;
             }
         }
 
@@ -836,7 +778,7 @@
             }
         }
         
-        forceFullscreen();
+        // Fullscreen needs a user gesture, so ask on the first click / key press
         document.addEventListener('click', tryImmediateFullscreen, { once: true });
         document.addEventListener('keydown', () => {
             if (fullscreenRequired && !document.fullscreenElement) {
@@ -927,22 +869,6 @@
                 }
             });
 
-            socket.on('lock_control', (payload) => {
-                applyState({
-                    locked: payload.locked,
-                    verified: payload.verified,
-                    verified_at: payload.verified_at
-                });
-                if (payload.locked) {
-                    showLockScreen(payload.message || "Screen locked by teacher.");
-                } else {
-                    hideLockScreen();
-                }
-                if (payload.message) {
-                    setStatus(payload.message);
-                }
-            });
-
             socket.on('server_error', (payload) => {
                 dom.terminalBody.textContent = payload.message || 'Server error';
             });
@@ -951,129 +877,100 @@
             dom.terminalBody.textContent = 'Socket.IO client failed to load.';
         }
 
-        document.addEventListener('visibilitychange', () => {
-            if (!socket) return;
-            // FIX: Don't count warning if logging out
-            if (document.hidden && !isLoggingOut) {
-                warnings += 1;
-                setPill(dom.warningPill, `Warnings: ${warnings}`, 'bad');
-                socket.emit('status_update', { student_id: studentId, status: 'tab_switched' });
-            } else if (!document.hidden) {
-                socket.emit('status_update', { student_id: studentId, status: 'active' });
-                scheduleIdleWatch();
-            }
-        });
+        // ===== ANTI-CHEATING: block and report to the teacher =====
+        // Listeners are registered on `window` in the CAPTURE phase, so they run
+        // before the Monaco editor's own handlers (which otherwise handle
+        // copy/paste and keys themselves, so nothing was ever reported).
 
-        // ===== FIX: Check isLoggingOut flag before sending warning =====
+        function reportViolation(status, message) {
+            setStatus(message);
+            warnings += 1;
+            setPill(dom.warningPill, `Warnings: ${warnings}`, 'bad');
+            if (socket) socket.emit('status_update', { student_id: studentId, status });
+        }
+
+        function blockClipboard(event, status, message) {
+            event.preventDefault();
+            event.stopImmediatePropagation();   // Monaco must not see it either
+            reportViolation(status, message);
+        }
+
+        window.addEventListener('copy',  (e) => blockClipboard(e, 'copy_attempt',  'Copy is disabled - this was reported to your teacher'), true);
+        window.addEventListener('cut',   (e) => blockClipboard(e, 'cut_attempt',   'Cut is disabled - this was reported to your teacher'), true);
+        window.addEventListener('paste', (e) => blockClipboard(e, 'paste_attempt', 'Paste is disabled - this was reported to your teacher'), true);
+
+        window.addEventListener('keydown', (event) => {
+            const key = (event.key || '').toLowerCase();
+            const ctrl = event.ctrlKey || event.metaKey;
+
+            // Developer tools: F12, Ctrl+Shift+I/J/C, Ctrl+U (view source).
+            // Checked even while typing in the editor.
+            const devtoolsKey = key === 'f12'
+                || (ctrl && event.shiftKey && ['i', 'j', 'c'].includes(key))
+                || (ctrl && !event.shiftKey && key === 'u');
+            if (devtoolsKey) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                reportViolation('devtools_attempt', 'Developer tools are disabled - this was reported to your teacher');
+                return;
+            }
+
+            // Outside the editor: no Save / Select-all shortcuts
+            const inEditor = (editor && editorReady && editor.hasTextFocus()) || event.target === dom.fallbackEditor;
+            if (!inEditor && ctrl && (key === 's' || key === 'a')) {
+                event.preventDefault();
+                setStatus(key === 's' ? 'Use the Save button instead' : 'Select all is disabled outside the editor');
+            }
+        }, true);
+
+        // Leaving the workspace: another browser tab (visibilitychange) or another
+        // window / Alt+Tab / dev tools window (blur). Counted once per time away.
+        let awayReported = false;
+        function leftWorkspace() {
+            if (awayReported || isLoggingOut) return;
+            awayReported = true;
+            reportViolation('tab_switched', 'You left the workspace - this was reported to your teacher');
+        }
+        function backInWorkspace() {
+            if (!awayReported) return;
+            awayReported = false;
+            if (socket) socket.emit('status_update', { student_id: studentId, status: 'active' });
+            scheduleIdleWatch();
+        }
+        document.addEventListener('visibilitychange', () => (document.hidden ? leftWorkspace() : backInWorkspace()));
+        window.addEventListener('blur', leftWorkspace);
+        window.addEventListener('focus', backInWorkspace);
+
+        // Leaving fullscreen (only counted if the student was in fullscreen)
+        let wasFullscreen = false;
         document.addEventListener('fullscreenchange', () => {
-            if (!socket) return;
-            if (!document.fullscreenElement && !isLoggingOut) {
-                // Only trigger warning if NOT logging out
-                socket.emit('status_update', { student_id: studentId, status: 'warning_windowed' });
-            } else if (!document.fullscreenElement && isLoggingOut) {
-                console.log('Fullscreen exited due to logout - no warning triggered');
+            if (document.fullscreenElement) {
+                wasFullscreen = true;
+            } else if (wasFullscreen && !isLoggingOut) {
+                wasFullscreen = false;
+                reportViolation('warning_windowed', 'You left fullscreen - this was reported to your teacher');
             }
         });
 
-        // ===== ANTI-CHEATING MEASURES =====
-        
         document.addEventListener('contextmenu', (event) => {
             event.preventDefault();
-            setStatus('Right-click disabled for exam security');
-        });
-
-        document.addEventListener('copy', (event) => {
-            event.preventDefault();
-            setStatus('Copy disabled for exam security');
-            warnings++;
-            if (socket) socket.emit('status_update', { student_id: studentId, status: 'copy_attempt' });
-        });
-
-        document.addEventListener('cut', (event) => {
-            event.preventDefault();
-            setStatus('Cut disabled for exam security');
-            warnings++;
-            if (socket) socket.emit('status_update', { student_id: studentId, status: 'cut_attempt' });
-        });
-
-        document.addEventListener('paste', (event) => {
-            event.preventDefault();
-            setStatus('Paste disabled for exam security');
-            warnings++;
-            if (socket) socket.emit('status_update', { student_id: studentId, status: 'paste_attempt' });
-        });
-
-        document.addEventListener('keydown', (event) => {
-            if (editor && editorReady && editor.hasTextFocus()) {
-                return;
-            }
-            
-            const key = event.key.toLowerCase();
-            const ctrl = event.ctrlKey || event.metaKey;
-            
-            if (ctrl && (key === 'c' || key === 'v' || key === 'x')) {
-                event.preventDefault();
-                setStatus('Keyboard shortcut disabled for exam security');
-                warnings++;
-                if (socket) socket.emit('status_update', { student_id: studentId, status: 'shortcut_attempt' });
-                return;
-            }
-            
-            if (ctrl && (key === 'u' || key === 'i')) {
-                event.preventDefault();
-                setStatus('This shortcut is disabled for exam security');
-                warnings++;
-                if (socket) socket.emit('status_update', { student_id: studentId, status: 'shortcut_attempt' });
-                return;
-            }
-            
-            if (ctrl && (key === 's' || (event.shiftKey && key === 's'))) {
-                event.preventDefault();
-                setStatus('Save shortcut disabled - use the Save button instead');
-                return;
-            }
-            
-            if (ctrl && key === 'a') {
-                event.preventDefault();
-                setStatus('Select all disabled for exam security');
-                return;
-            }
-            
-            if (key === 'f12') {
-                event.preventDefault();
-                setStatus('Developer tools disabled for exam security');
-                warnings++;
-                if (socket) socket.emit('status_update', { student_id: studentId, status: 'devtools_attempt' });
-                return;
-            }
-            
-            if (event.altKey && (key === 'tab' || key === 'shift')) {
-                event.preventDefault();
-                setStatus('Alt+Tab disabled - stay in the exam window');
-                warnings++;
-                if (socket) socket.emit('status_update', { student_id: studentId, status: 'tab_switch_attempt' });
-                return;
-            }
+            setStatus('Right-click is disabled');
         });
 
         document.addEventListener('selectstart', (event) => {
-            if (editor && editorReady && editor.hasTextFocus()) {
-                return;
-            }
-            if (event.target === dom.fallbackEditor) {
-                return;
-            }
+            if (editor && editorReady && editor.hasTextFocus()) return;
+            if (event.target === dom.fallbackEditor) return;
             event.preventDefault();
         });
 
         document.addEventListener('dragstart', (event) => {
             event.preventDefault();
-            setStatus('Drag disabled for exam security');
+            setStatus('Drag is disabled');
         });
 
         document.addEventListener('drop', (event) => {
             event.preventDefault();
-            setStatus('Drop disabled for exam security');
+            setStatus('Drop is disabled');
         });
 
         // ===== END ANTI-CHEATING =====
@@ -1089,7 +986,6 @@
         });
         
         dom.fallbackEditor.addEventListener('input', () => {
-            if (currentState.locked) return;
             isTyping = true;
             clearTimeout(typingTimer);
             typingTimer = setTimeout(() => {
@@ -1149,7 +1045,7 @@
                         automaticLayout: true,
                         fontSize: 15,
                         minimap: { enabled: false },
-                        readOnly: !!initialStudent.locked,
+                        contextmenu: false,   // its Cut/Copy/Paste items would bypass the copy/paste checks
                         scrollBeyondLastLine: false,
                         wordWrap: 'on',
                         tabSize: 4,

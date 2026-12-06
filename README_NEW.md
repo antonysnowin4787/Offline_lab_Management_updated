@@ -12,7 +12,7 @@ From her own computer, the teacher should be able to:
 - **Check** student work by running it and seeing the output.
 - **Verify** a student's finished work.
 - **Instruct** the whole class or send a **private message** to one student.
-- **Control** the session by locking or unlocking students and enabling exam mode.
+- **Control** the session with exam mode.
 - **Detect** suspicious behaviour: copy-paste attempts, tab switching, leaving fullscreen, similar code between students.
 
 Students get a simple browser workspace where they write and run C, C++, Java and Python programs and see the output right there.
@@ -25,8 +25,8 @@ Students get a simple browser workspace where they write and run C, C++, Java an
 |---|---|
 | Student login, editor, run code (Python, C, C++, Java) | Implemented, needs testing |
 | Live code view for teachers | Implemented, needs testing |
-| Lock, unlock, verify students | Implemented, needs testing |
-| Copy-paste and tab-switch warnings (3 warnings = auto-lock) | Implemented (browser-side only) |
+| Verify students | Implemented, needs testing |
+| Copy, paste, dev tools, tab switches, leaving fullscreen: blocked where possible and **counted per student** on the teacher dashboard | Tested (browser-side only) |
 | Teacher messages: instructions, broadcast, private | **Not implemented yet** |
 | Live student run output on teacher screen | **Not implemented yet** |
 | Fully offline code editor | **Partial**: the Monaco editor currently loads from the internet; offline it falls back to a plain text box |
@@ -126,7 +126,7 @@ To set one new password for **every** account instead, run `python reset_passwor
 2. Students log in with their ID, password and the same classroom code.
 3. Students open a workspace, choose a language, write code and press **Run**.
 4. The teacher dashboard shows every student's code live, with warnings, similarity alerts and version history.
-5. The teacher inspects, runs, verifies, locks or unlocks students.
+5. The teacher inspects, runs and verifies students, and sees how many times each one tried to copy, paste, open dev tools, switch tabs or leave fullscreen.
 6. After the lab, the teacher can export submissions as a ZIP.
 
 ## Project layout

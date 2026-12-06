@@ -553,7 +553,6 @@
 
                 <div class="detail-actions" style="border-top:0; padding-top:0;">
                     <button id="reset-btn" type="button" class="btn-warn" title="Reset this student's warning counts and verification">Reset Warnings</button>
-                    <button id="delete-btn" type="button" class="btn-danger">Delete Student</button>
                 </div>
             </section>
         </aside>
@@ -807,7 +806,6 @@
         inspectBtn:             document.getElementById('inspect-btn'),
         verifyBtn:              document.getElementById('verify-btn'),
         resetBtn:               document.getElementById('reset-btn'),
-        deleteBtn:              document.getElementById('delete-btn'),
         boxViewBtn:             document.getElementById('box-view-btn'),
         listViewBtn:            document.getElementById('list-view-btn'),
         clearAllBtn:            document.getElementById('clear-all-btn'),
@@ -1461,17 +1459,6 @@
             renderDetail(selectedStudentId);
             showToastMessage('Reset', result.message, 'good');
         } catch { showToastMessage('Error', 'Failed to reset student', 'bad'); }
-    });
-
-    dom.deleteBtn.addEventListener('click', async () => {
-        if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
-        if (!confirm(`DELETE student ${selectedStudentId}?`)) return;
-        try {
-            const res    = await fetch(`/api/student/${selectedStudentId}/delete`, { method: 'POST' });
-            const result = await res.json();
-            showToastMessage('Result', result.message || 'Student deleted', 'good');
-            renderDetail(null);
-        } catch { showToastMessage('Error', 'Failed to delete student', 'bad'); }
     });
 
     dom.clearAllBtn.addEventListener('click', async () => {

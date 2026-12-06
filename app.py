@@ -1065,39 +1065,9 @@ def classroom_students(classroom_id):
     
     return jsonify({"students": get_classroom_students(classroom_id)})
 
-@app.route("/api/classroom/<classroom_id>", methods=["DELETE"])
-@login_required("teacher")
-def delete_classroom(classroom_id):
-    teacher_id = session.get("teacher_id")
-    is_admin = session.get("is_admin", False)
-    
-    try:
-        with get_db() as conn:
-            cursor = conn.cursor()
-            # Verify ownership
-            if not is_admin:
-                cursor.execute('SELECT id FROM classrooms WHERE id = %s AND teacher_id = %s', (classroom_id, teacher_id))
-                if not cursor.fetchone():
-                    return jsonify({"error": "Classroom not found or unauthorized"}), 404
-            
-            cursor.execute('SELECT student_id FROM students WHERE classroom_id = %s', (classroom_id,))
-            student_ids = [row[0] for row in cursor.fetchall()]
-            
-            cursor.execute('DELETE FROM versions WHERE session_id IN (SELECT id FROM sessions WHERE student_id IN (SELECT student_id FROM students WHERE classroom_id = %s))', (classroom_id,))
-            cursor.execute('DELETE FROM sessions WHERE student_id IN (SELECT student_id FROM students WHERE classroom_id = %s)', (classroom_id,))
-            cursor.execute('DELETE FROM students WHERE classroom_id = %s', (classroom_id,))
-            cursor.execute('DELETE FROM classrooms WHERE id = %s', (classroom_id,))
-            conn.commit()
-        
-        for student_id in student_ids:
-            student_directory = student_dir(student_id)
-            if student_directory.exists():
-                shutil.rmtree(student_directory, ignore_errors=True)
-        return jsonify({"success": True, "message": f"Classroom deleted. {len(student_ids)} students removed."})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+# Deleting classrooms and students is admin-only: see /admin/delete_classroom
+# and /admin/delete_student (server machine only).
 
-# ============ TEACHER MANAGEMENT (Admin Only) ============
 @app.route("/api/teachers", methods=["GET", "POST"])
 @login_required("teacher")
 def manage_teachers():

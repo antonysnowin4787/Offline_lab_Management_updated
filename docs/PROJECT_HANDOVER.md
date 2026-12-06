@@ -1,5 +1,8 @@
 # PROJECT HANDOVER — Offline Lab Management System
 
+> **Historical document.** This is the audit written when the repository was handed over, before the work recorded in the commit history. Most of the bugs and security issues it lists have since been fixed and are covered by automated tests. For the current state, see the [README](../README.md).
+
+
 > **Audit basis:** static code inspection only. Nothing was executed, so no feature is marked WORKING.
 > **Inspected:** `app.py`, `templates/student.html`, `templates/teacher.html`, `README.md`, `requirements.txt`, `setup_db.py`, `static/lib/package.json`, folder listing.
 > **NOT inspected (open items):** `.env` (deliberately skipped, secrets), `templates/login.html`, `templates/student_portal.html`, `templates/admin.html`, `templates/monitoring.html`, `reset_passwords.py`, `.gitignore`, `.git` history, `static/lib/node_modules` contents (only confirmed `socket.io.min.js` and `monaco-editor` exist).

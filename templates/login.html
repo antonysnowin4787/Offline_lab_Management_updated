@@ -199,6 +199,9 @@
             background: rgba(255, 255, 255, 0.9);
             color: var(--text);
             font-size: 0.75rem;
+        }
+        /* Only classroom codes are shown in capitals (the server upper-cases them anyway) */
+        input[name="classroom_code"] {
             text-transform: uppercase;
         }
         input::placeholder {

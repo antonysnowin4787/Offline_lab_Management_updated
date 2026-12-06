@@ -661,8 +661,12 @@ def login_student():
         with get_db() as conn:
             cursor = conn.cursor()
 
-            # Check if student exists and is pre-registered
-            cursor.execute('SELECT * FROM students WHERE student_id = %s AND is_pre_registered = TRUE', (student_id,))
+            # Check if student exists and is pre-registered.
+            # Case-insensitive, so "A1-01" and "a1-01" are the same student;
+            # an exact-case match wins if two IDs differ only by case.
+            cursor.execute('''SELECT * FROM students
+                              WHERE LOWER(student_id) = LOWER(%s) AND is_pre_registered = TRUE
+                              ORDER BY (student_id = %s) DESC LIMIT 1''', (student_id, student_id))
             row = cursor.fetchone()
 
             if row is None:
@@ -671,6 +675,8 @@ def login_student():
 
             columns = [desc[0] for desc in cursor.description]
             student_account = dict(zip(columns, row))
+            # From here on use the ID exactly as stored, not as typed
+            student_id = student_account['student_id']
 
             # Verify password
             if not verify_password(password, student_account['password_hash']):

@@ -106,6 +106,20 @@ Created by `setup_db.py` for testing. **Change every password before real use.**
 
 Default passwords are listed in `setup_db.py`. Treat them as public and replace them.
 
+### Full test lab (4 sections, 80 students)
+
+```
+python reset_passwords.py
+```
+
+| Role | Usernames | Password | Classroom code |
+|---|---|---|---|
+| Teacher | `teacher1` … `teacher4` | `teach123` | `A1` … `A4` (teacher1 → A1, and so on) |
+| Student | `a1-01` … `a1-20`, `a2-01` … `a4-20` (lowercase) | `12345` | the section in the ID (`a3-07` → `A3`) |
+
+Safe to run again: missing accounts are created and existing ones get their password reset. Nothing is deleted.
+To set one new password for **every** account instead, run `python reset_passwords.py --reset-all`.
+
 ## How a lab session works
 
 1. The teacher logs in with username, password and the classroom code.

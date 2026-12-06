@@ -80,9 +80,7 @@ DEFAULT_TEACHER_USERNAME = "teacher"
 DEFAULT_TEACHER_PASSWORD_HASH = None
 DEFAULT_TEACHER_DISPLAY_NAME = "Lab Instructor"
 
-exam_mode_active = False
 db_lock = threading.Lock()
-exam_registration_locked = False
 
 app = Flask(__name__, template_folder=str(TEMPLATE_DIR))
 
@@ -1033,7 +1031,7 @@ def login_teacher():
 
     except Exception as e:
         session["login_error"] = f"Database error: {str(e)}"
-        return redirect(url_for("index"))[1]
+        return redirect(url_for("index"))
 
     # Clear only relevant keys, keep admin session alive
     admin_status = session.get('admin_logged_in', False)
@@ -1289,6 +1287,25 @@ def get_monitoring_activity():
         return jsonify({"error": str(e)}), 500
 
 # ============ CLASSROOM MANAGEMENT ============
+def teacher_classroom(requested=None):
+    """The classroom a teacher request may act on: the one they logged in to.
+    Only an admin teacher may name another one."""
+    if session.get("is_admin") and requested:
+        return requested
+    return session.get("classroom_id")
+
+
+def student_in_classroom(student_id, classroom_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT 1 FROM students WHERE LOWER(student_id) = LOWER(%s) AND classroom_id = %s',
+                           (student_id, classroom_id))
+            return cursor.fetchone() is not None
+    except Exception:
+        return False
+
+
 @app.route("/api/classrooms", methods=["GET"])
 @login_required("teacher")
 def manage_classrooms():
@@ -1398,6 +1415,8 @@ def delete_teacher(teacher_id):
 @login_required("teacher")
 def student_code(student_id):
     safe_id = sanitize_student_id(student_id)
+    if not student_in_classroom(safe_id, teacher_classroom()):
+        return jsonify({"files": [], "error": "Student not found in your classroom"}), 404
     directory = student_dir(safe_id)
     if not directory.exists():
         return jsonify({"files": [], "error": "No files found"})
@@ -1433,7 +1452,6 @@ def student_classroom(student_id):
 @app.route("/api/exam-mode", methods=["POST"])
 @login_required("teacher")
 def toggle_exam_mode():
-    global exam_registration_locked
     is_admin = session.get("is_admin", False)
     
     try:
@@ -1442,23 +1460,20 @@ def toggle_exam_mode():
     except json.JSONDecodeError:
         return jsonify({"error": "Invalid JSON"}), 400
     
-    classroom_id = data.get("classroom_id")
-    enable = data.get("enable", True)
-    lock_registration = data.get("lock_registration", False)
+    # Only the teacher's own classroom (it used to switch every classroom at once)
+    classroom_id = teacher_classroom(data.get("classroom_id"))
+    if not classroom_id:
+        return jsonify({"error": "No classroom selected"}), 400
+    enable = bool(data.get("enable", True))
+    lock_registration = bool(data.get("lock_registration", False))
     
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            if classroom_id:
-                cursor.execute('UPDATE classrooms SET exam_mode = %s, registration_locked = %s WHERE id = %s',
-                              (enable, lock_registration, classroom_id))
-            else:
-                # Global exam mode
-                cursor.execute('UPDATE classrooms SET exam_mode = %s, registration_locked = %s',
-                              (enable, lock_registration))
+            cursor.execute('UPDATE classrooms SET exam_mode = %s, registration_locked = %s WHERE id = %s',
+                           (enable, lock_registration, classroom_id))
             conn.commit()
-        
-        exam_registration_locked = lock_registration
+
         broadcast_teacher_state(classroom_id=classroom_id)
         return jsonify({"success": True, "exam_mode": enable, "registration_locked": lock_registration})
     except Exception as e:
@@ -1475,7 +1490,9 @@ def import_students():
         return jsonify({"error": "No file uploaded"}), 400
     
     file = request.files['file']
-    classroom_id = request.form.get('classroom_id')
+    classroom_id = teacher_classroom(request.form.get('classroom_id'))
+    if not classroom_id:
+        return jsonify({"error": "No classroom selected"}), 400
     
     if not file.filename.endswith('.csv'):
         return jsonify({"error": "Please upload a CSV file"}), 400
@@ -1504,10 +1521,18 @@ def import_students():
                 
                 try:
                     password_hash = hash_password(password)
+                    # An existing student is only updated if already in this classroom
+                    # (or in none): an import must not take students from another class.
                     cursor.execute('''INSERT INTO students (student_id, password_hash, name, classroom_id, is_pre_registered)
                                      VALUES (%s, %s, %s, %s, TRUE)
-                                     ON CONFLICT (student_id) DO UPDATE SET name = %s, classroom_id = %s, is_pre_registered = TRUE''',
-                                  (student_id, password_hash, name, classroom_id, name, classroom_id))
+                                     ON CONFLICT (student_id) DO UPDATE SET name = EXCLUDED.name,
+                                         classroom_id = EXCLUDED.classroom_id, is_pre_registered = TRUE
+                                     WHERE students.classroom_id IS NULL OR students.classroom_id = EXCLUDED.classroom_id
+                                     RETURNING id''',
+                                  (student_id, password_hash, name, classroom_id))
+                    if cursor.fetchone() is None:
+                        errors.append(f"{student_id} belongs to another classroom (ask the admin to move them)")
+                        continue
                     imported_count += 1
                 except Exception as e:
                     errors.append(f"Error importing {student_id}: {str(e)}")
@@ -1535,15 +1560,14 @@ def export_submissions():
     except json.JSONDecodeError:
         return jsonify({"error": "Invalid JSON"}), 400
     
-    classroom_id = data.get('classroom_id')
-    
+    classroom_id = teacher_classroom(data.get('classroom_id'))
+    if not classroom_id:
+        return jsonify({"error": "No classroom selected"}), 400
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            if classroom_id:
-                cursor.execute('SELECT student_id, name FROM students WHERE classroom_id = %s', (classroom_id,))
-            else:
-                cursor.execute('SELECT student_id, name FROM students')
+            cursor.execute('SELECT student_id, name FROM students WHERE classroom_id = %s', (classroom_id,))
             students = cursor.fetchall()
         
         # Create ZIP in memory
@@ -2176,30 +2200,6 @@ def admin_change_password():
     except Exception as e:
         print(f"Error changing password: {e}")
     return redirect('/admin?tab=password')
-
-@app.route("/api/student/<student_id>/classroom")
-@login_required("student")
-def get_student_classroom(student_id):
-    try:
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute('''SELECT c.id, c.name, c.code 
-                            FROM classrooms c
-                            JOIN students s ON s.classroom_id = c.id
-                            WHERE s.student_id = %s''', (student_id,))
-            row = cursor.fetchone()
-            if row:
-                return jsonify({
-                    "classroom": {
-                        "id": row[0],
-                        "name": row[1],
-                        "code": row[2]
-                    }
-                })
-            return jsonify({"classroom": None})
-    except Exception as e:
-        return jsonify({"classroom": None})
-
 
 @app.route("/api/teacher/run_student_code", methods=["POST"])
 @login_required("teacher")

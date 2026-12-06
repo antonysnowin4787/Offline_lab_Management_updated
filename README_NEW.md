@@ -189,6 +189,26 @@ requirements.txt    Python dependencies
 - The server must stay on for the whole session; if it crashes, active sessions are lost.
 - No internet means no `pip install` during a session. Install everything beforehand.
 
+## Tests
+
+Run all tests from the project folder (the database must be running):
+
+```
+venv\Scripts\python -m unittest discover -s tests -t .
+```
+
+They take about 20 seconds and use only their own throwaway classrooms `ZZTEST1` / `ZZTEST2`
+(created at the start, deleted at the end), so real classes are never touched.
+
+| File | What it checks |
+|---|---|
+| `tests/test_auth.py` | Student, teacher and admin login and logout |
+| `tests/test_permissions.py` | Teachers only see and change their own classroom; students only themselves |
+| `tests/test_announcements.py` | Announcements, "seen" counts, late delivery, live updates per classroom |
+| `tests/test_runner.py` | Running code: input, limits, hidden settings; the restricted account (when set up) |
+
+Run them after every change, before a lab session.
+
 ## Troubleshooting
 
 | Problem | What to check |
@@ -203,7 +223,7 @@ requirements.txt    Python dependencies
 
 ## Roadmap
 
-1. Automated tests in the repository.
-2. Load test with a full lab (80 students).
+1. Load test with a full lab (80 students).
+2. Exam mode: it is only a stored flag today; nothing reads it yet.
 
 Details are in `PROJECT_HANDOVER.md`.

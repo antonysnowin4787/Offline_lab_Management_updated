@@ -7,6 +7,8 @@ web browser using the server's local IP address. Students write and run C, C++, 
 and Python programs in the browser. The teacher sees everyone's code live, runs and
 checks it, sends messages, and is told when something looks suspicious.
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 `Python` · `Flask` · `Flask-SocketIO` · `PostgreSQL` · `Monaco editor` · `Windows Job Objects`
 
 ![Teacher dashboard: live code of every student, warning counts, version history and the selected student's last run](docs/screenshots/teacher-dashboard.png)
@@ -344,3 +346,9 @@ docs/                  screenshots and project history
 The original handover audit, from when this repository was taken over, is kept in
 [`docs/PROJECT_HANDOVER.md`](docs/PROJECT_HANDOVER.md) as history. Most of the issues
 it lists have since been fixed.
+
+## License
+
+[MIT](LICENSE) © 2026 antonysnowin4787 and contributors. You may use, change and share
+this project, including commercially, as long as you keep the copyright notice and the
+license text.

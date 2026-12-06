@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline Lab Monitor | Login</title>
+    <style>
+        /* Animations */
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        :root {
+            --bg: #f8fafc;
+            --panel: rgba(255, 255, 255, 0.98);
+            --line: rgba(229, 231, 235, 0.8);
+            --text: #1f2937;
+            --muted: #6b7280;
+            --good: #10b981;
+            --warn: #f59e0b;
+            --bad: #ef4444;
+            --blue: #3b82f6;
+            --purple: #8b5cf6;
+            --pink: #ec4899;
+            --teal: #14b8a6;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            background:
+                radial-gradient(circle at top left, rgba(16, 185, 129, 0.08), transparent 24%),
+                radial-gradient(circle at top right, rgba(245, 158, 11, 0.08), transparent 22%),
+                linear-gradient(135deg, #f9fafb 0%, #f3f4f6 52%, #fffbeb 100%);
+            color: var(--text);
+            display: grid;
+            place-items: center;
+            padding: 24px;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        .shell {
+            width: min(1120px, 100%);
+            display: grid;
+            grid-template-columns: 1.1fr 1fr;
+            gap: 24px;
+            animation: fadeInUp 0.6s ease-out forwards;
+            opacity: 0;
+        }
+        .hero {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 249, 255, 0.95) 100%);
+            border: 2px solid rgba(59, 130, 246, 0.15);
+            border-radius: 24px;
+            box-shadow: 0 28px 70px rgba(59, 130, 246, 0.1);
+            backdrop-filter: blur(10px);
+        }
+        .card {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.95) 100%);
+            border: 2px solid rgba(139, 92, 246, 0.15);
+            border-radius: 24px;
+            box-shadow: 0 28px 70px rgba(139, 92, 246, 0.1);
+            backdrop-filter: blur(10px);
+        }
+        .hero { padding: 28px; }
+        .eyebrow {
+            display: inline-block;
+            padding: 5px 9px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.12);
+            color: #059669;
+            text-transform: uppercase;
+            font-size: 0.6rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+        }
+        h1 {
+            margin: 14px 0 10px;
+            font-size: clamp(1.4rem, 5vw, 2.8rem);
+            line-height: 0.95;
+        }
+        .hero p {
+            max-width: 46ch;
+            color: var(--muted);
+            line-height: 1.45;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        .features {
+            margin-top: 22px;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+        .feature {
+            padding: 12px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(139, 92, 246, 0.08));
+            border: 1.5px solid rgba(59, 130, 246, 0.25);
+        }
+        .feature:nth-child(2) {
+            background: linear-gradient(135deg, rgba(139, 92, 246, 0.08), rgba(236, 72, 153, 0.08));
+            border-color: rgba(139, 92, 246, 0.25);
+        }
+        .feature:nth-child(3) {
+            background: linear-gradient(135deg, rgba(20, 184, 166, 0.08), rgba(16, 185, 129, 0.08));
+            border-color: rgba(20, 184, 166, 0.25);
+        }
+        .feature:nth-child(4) {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(34, 197, 94, 0.08));
+            border-color: rgba(245, 158, 11, 0.25);
+        }
+        .feature strong {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+        .feature span {
+            color: var(--muted);
+            font-size: 0.6rem;
+            line-height: 1.35;
+            font-weight: 500;
+        }
+        .card {
+            padding: 22px;
+            display: grid;
+            gap: 14px;
+            align-content: start;
+        }
+        .card-head h2 {
+            margin: 0 0 4px;
+            font-size: 1.3rem;
+        }
+        .card-head p {
+            margin: 0;
+            color: var(--muted);
+            line-height: 1.4;
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+        .error {
+            padding: 9px 11px;
+            border-radius: 11px;
+            background: rgba(239, 68, 68, 0.12);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: #dc2626;
+            font-size: 0.75rem;
+        }
+        .form-card {
+            padding: 14px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, rgba(248, 250, 252, 0.9), rgba(240, 249, 255, 0.8));
+            border: 1.5px solid rgba(59, 130, 246, 0.2);
+            animation: fadeInUp 0.5s ease-out forwards;
+            opacity: 0;
+            transition: box-shadow 0.3s ease, transform 0.3s ease;
+        }
+        .form-card:first-child { animation-delay: 0.9s; }
+        .form-card:last-child { animation-delay: 1.0s; }
+        .form-card:hover {
+            box-shadow: 0 8px 25px rgba(59, 130, 246, 0.12);
+            transform: translateY(-2px);
+        }
+        .form-card:nth-child(2) {
+            background: linear-gradient(135deg, rgba(248, 250, 252, 0.9), rgba(245, 245, 244, 0.8));
+            border-color: rgba(139, 92, 246, 0.2);
+        }
+        .forms-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .form-card h3 {
+            margin: 0 0 5px;
+            font-size: 0.95rem;
+        }
+        .form-card p {
+            margin: 0 0 10px;
+            color: var(--muted);
+            font-size: 0.65rem;
+            line-height: 1.35;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: var(--muted);
+            font-size: 0.7rem;
+            font-weight: 600;
+            line-height: 1.3;
+        }
+        input {
+            width: 100%;
+            padding: 9px 11px;
+            margin-bottom: 11px;
+            border-radius: 11px;
+            border: 1px solid rgba(209, 213, 219, 0.6);
+            background: rgba(255, 255, 255, 0.9);
+            color: var(--text);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+        }
+        input::placeholder {
+            font-size: 0.7rem;
+            text-transform: none;
+            color: #9ca3af;
+        }
+        input:focus {
+            outline: none;
+            border-color: rgba(59, 130, 246, 0.7);
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+        }
+        button.submit {
+            width: 100%;
+            padding: 9px 13px;
+            border: 0;
+            border-radius: 11px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .student-submit {
+            background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+            color: #ffffff;
+            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);
+            margin-top: 4px;
+        }
+        .student-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+        }
+        .teacher-submit {
+            background: linear-gradient(90deg, #f59e0b 0%, #d97706 100%);
+            color: #ffffff;
+            box-shadow: 0 4px 15px rgba(245, 158, 11, 0.3);
+        }
+        .teacher-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(245, 158, 11, 0.4);
+        }
+        .helper {
+            margin-top: 9px;
+            color: var(--muted);
+            font-size: 0.65rem;
+            font-weight: 500;
+            line-height: 1.35;
+        }
+        .credentials {
+            margin-top: 4px;
+            padding: 9px 11px;
+            border-radius: 11px;
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(245, 158, 11, 0.08));
+            border: 1.5px solid rgba(239, 68, 68, 0.25);
+            color: #7f1d1d;
+            font-size: 0.65rem;
+            font-weight: 500;
+            line-height: 1.35;
+        }
+        .classroom-info {
+            margin-top: 6px;
+            margin-bottom: 14px;
+            padding: 7px 9px;
+            border-radius: 9px;
+            background: rgba(59, 130, 246, 0.08);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            color: #1e40af;
+            font-size: 0.7rem;
+            font-weight: 500;
+            line-height: 1.35;
+        }
+        @media (max-width: 920px) {
+            .shell { grid-template-columns: 1fr; }
+            .forms-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="shell">
+        <section class="hero">
+            <span class="eyebrow">LAN Exam Control</span>
+            <h1>Offline Lab Monitoring & Evaluation</h1>
+            <p>
+                Separate student and teacher access for a controlled local coding lab.
+                Students sign in, choose a workspace, and code under supervision.
+                Teachers log in to monitor, verify, and lock submissions in real time.
+            </p>
+            <div class="features">
+                <div class="feature">
+                    <strong>Role-Based Access</strong>
+                    <span>Students and teachers enter through separate credentials instead of direct URLs.</span>
+                </div>
+                <div class="feature">
+                    <strong>Classroom System</strong>
+                    <span>Teachers create classrooms, students join via unique classroom codes.</span>
+                </div>
+                <div class="feature">
+                    <strong>Teacher Oversight</strong>
+                    <span>Teacher dashboard shows live roster, warnings, code previews, and verification status.</span>
+                </div>
+                <div class="feature">
+                    <strong>Local-Only Operation</strong>
+                    <span>Everything runs over LAN with local files and no internet dependency.</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <h2>Access Portal</h2>
+                <p>Choose your role, sign in, and continue into the lab workflow.</p>
+            </div>
+
+            {% if error %}
+            <div class="error">{{ error }}</div>
+            {% endif %}
+
+            <div class="forms-grid">
+                <form class="form-card" id="student-form" method="post" action="/login/student">
+                    <h3>Student Login</h3>
+                    <p>Sign in with your student ID and password to choose a workspace.</p>
+                    <label for="student-id">Student ID</label>
+                    <input id="student-id" name="student_id" type="text" placeholder="Example: 101" required>
+                    <label for="student-password">Password</label>
+                    <input id="student-password" name="password" type="password" placeholder="Enter your lab password" required>
+                    <label for="classroom-code">Classroom Code</label>
+                    <input id="classroom-code" name="classroom_code" type="text" placeholder="Example: CS101A" maxlength="10" required>
+                        <br><strong style="color:#b45309;font-size:0.65rem;">⚠️ During exams, only pre-registered students can log in.</strong>
+                    </div>
+                    <button class="submit student-submit" type="submit">Open Student Portal</button>
+                    <div class="helper">
+                        New student IDs can be created automatically the first time you log in with a chosen password.
+                    </div>
+                </form>
+
+                <form class="form-card" id="teacher-form" method="post" action="/login/teacher">
+                    <h3>Teacher Login</h3>
+                    <p>Sign in to monitor your classroom in real time.</p>
+                    <label for="teacher-username">Teacher Username</label>
+                    <input id="teacher-username" name="username" type="text" placeholder="Enter username" required>
+                    <label for="teacher-password">Password</label>
+                    <input id="teacher-password" name="password" type="password" placeholder="Enter password" required>
+                    <label for="teacher-classroom">Classroom Code</label>
+                    <input id="teacher-classroom" name="classroom_code" type="text" placeholder="e.g. A2" required>
+                    <button class="submit teacher-submit" type="submit">Open Teacher Dashboard</button>
+                </form>
+            </div>
+        </section>
+    </div>
+</body>
+</html>
+

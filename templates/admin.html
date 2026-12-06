@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel | Lab Monitor</title>
+        <style>
+        /* Animations */
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #f5f7fa;
+            color: #333;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        
+        /* NAV */
+        .navbar {
+            background: white;
+            padding: 15px 30px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            animation: fadeInUp 0.5s ease-out forwards;
+        }
+        .navbar h1 { font-size: 20px; color: #2c3e50; }
+        .navbar a { color: #e74c3c; text-decoration: none; font-size: 14px; font-weight: 600; }
+        .navbar a:hover { text-decoration: underline; }
+        
+        /* LAYOUT */
+        .container {
+            max-width: 1200px;
+            margin: 30px auto;
+            padding: 0 20px;
+            animation: fadeInUp 0.6s ease-out forwards;
+            animation-delay: 0.1s;
+            opacity: 0;
+        }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .full { grid-column: 1 / -1; }
+        
+        /* CARDS */
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            transition: box-shadow 0.3s ease, transform 0.3s ease;
+            animation: fadeInUp 0.5s ease-out forwards;
+            opacity: 0;
+        }
+        .card:nth-child(1) { animation-delay: 0.3s; }
+        .card:nth-child(2) { animation-delay: 0.4s; }
+        .card:hover { box-shadow: 0 8px 25px rgba(0,0,0,0.1); transform: translateY(-2px); }
+        .card h2 { font-size: 16px; color: #2c3e50; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 2px solid #f0f0f0; }
+        
+        /* STATS */
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        .stat {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            text-align: center;
+            transition: box-shadow 0.3s ease, transform 0.3s ease;
+            animation: fadeInUp 0.5s ease-out forwards;
+            opacity: 0;
+        }
+        .stat:nth-child(1) { animation-delay: 0.2s; }
+        .stat:nth-child(2) { animation-delay: 0.3s; }
+        .stat:nth-child(3) { animation-delay: 0.4s; }
+        .stat:hover { box-shadow: 0 8px 25px rgba(0,0,0,0.1); transform: translateY(-2px); }
+        .stat h3 { font-size: 13px; color: #888; margin-bottom: 8px; }
+        .stat p { font-size: 32px; font-weight: 700; color: #2c3e50; }
+        
+        /* FORMS */
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; font-size: 13px; color: #666; margin-bottom: 4px; }
+        .form-group input, .form-group select {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .form-group input:focus, .form-group select:focus { border-color: #3498db; }
+
+        .btn {
+            padding: 9px 18px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .btn-primary { background: #3498db; color: white; }
+        .btn-primary:hover { background: #2980b9; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(52,152,219,0.3); }
+        .btn-danger { background: #e74c3c; color: white; font-size: 12px; padding: 5px 10px; }
+        .btn-danger:hover { background: #c0392b; }
+        .btn:hover { opacity: 0.9; transform: translateY(-1px); }
+        
+        /* TABLE */
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th { text-align: left; padding: 10px 12px; background: #f8f9fa; color: #666; font-size: 13px; }
+        td { padding: 10px 12px; border-top: 1px solid #f0f0f0; }
+        tr:hover td { background: #fafafa; }
+
+        /* LOGIN */
+        .login-wrapper { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .login-card {
+            background: white;
+            padding: 40px;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 380px;
+            animation: fadeInUp 0.6s ease-out forwards;
+        }
+        .login-card h1 { text-align: center; margin-bottom: 8px; color: #2c3e50; }
+        .login-card p { text-align: center; color: #888; font-size: 14px; margin-bottom: 24px; }
+        .error { background: #ffeaea; color: #e74c3c; padding: 10px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; }
+
+        /* TABS */
+        .tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            animation: fadeInUp 0.5s ease-out forwards;
+            animation-delay: 0.2s;
+            opacity: 0;
+        }
+        .tab {
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            border: 1px solid #e0e0e0;
+            background: white;
+            transition: all 0.2s;
+        }
+        .tab:hover { background: #f0f4ff; border-color: #3498db; }
+        .tab.active { background: #3498db; color: white; border-color: #3498db; }
+
+        .section { display: none; }
+        .section.active { display: block; }
+
+        /* MODALS */
+        #edit-teacher-modal > div,
+        #move-student-modal > div {
+            animation: fadeInUp 0.4s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+
+{% if page == 'login' %}
+<div class="login-wrapper">
+    <div class="login-card">
+        <h1>🔐 Admin Panel</h1>
+        <p>Lab Monitoring System</p>
+        {% if error %}
+        <div class="error">{{ error }}</div>
+        {% endif %}
+        <form method="POST">
+            <div class="form-group">
+                <label>Username</label>
+                <input type="text" name="username" placeholder="Enter username" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" name="password" placeholder="Enter password" required>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%; padding: 12px;">Login</button>
+        </form>
+    </div>
+</div>
+
+{% else %}
+<div class="navbar">
+    <h1>🖥️ Lab Monitor — Admin Panel</h1>
+    <a href="/admin/logout">Logout</a>
+</div>
+
+<div class="container">
+
+    <!-- STATS -->
+    <div class="stats">
+        <div class="stat">
+            <h3>Total Teachers</h3>
+            <p>{{ teachers|length }}</p>
+        </div>
+        <div class="stat">
+            <h3>Total Classrooms</h3>
+            <p>{{ classrooms|length }}</p>
+        </div>
+        <div class="stat">
+            <h3>Total Students</h3>
+            <p>{{ students|length }}</p>
+        </div>
+    </div>
+
+    <!-- TABS -->
+    <div class="tabs">
+        <button class="tab active" onclick="showSection('teachers')">👨‍🏫 Teachers</button>
+        <button class="tab" onclick="showSection('classrooms')">🏫 Classrooms</button>
+        <button class="tab" onclick="showSection('students')">👨‍🎓 Students</button>
+        <button class="tab" onclick="showSection('password')">🔑 Change Password</button>
+    </div>
+
+    <!-- TEACHERS SECTION -->
+    <div id="teachers" class="section active">
+        <div class="grid">
+            <div class="card">
+                <h2>Add Teacher</h2>
+                <form method="POST" action="/admin/add_teacher">
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" name="username" placeholder="e.g. annie" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Display Name</label>
+                        <input type="text" name="display_name" placeholder="e.g. Annie Smith" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" name="password" placeholder="Set password" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Teacher</button>
+                </form>
+            </div>
+            <div class="card">
+                <h2>All Teachers</h2>
+                <table>
+                    <tr><th>Username</th><th>Display Name</th><th>Action</th></tr>
+                    {% for t in teachers %}
+                    <tr id="teacher-row-{{ t[0] }}">
+                        <td>{{ t[1] }}</td>
+                        <td>{{ t[2] }}</td>
+                        <td style="display:flex;gap:6px;">
+                            <button class="btn btn-primary" style="padding:4px 10px;font-size:0.8rem;" onclick="editTeacher({{ t[0] }}, '{{ t[1] }}', '{{ t[2] }}')">Edit</button>
+                            <a href="/admin/delete_teacher/{{ t[0] }}" class="btn btn-danger" onclick="return confirm('Delete this teacher?')">Delete</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit Teacher Modal -->
+    <div id="edit-teacher-modal" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.5);z-index:9999;justify-content:center;align-items:center;">
+        <div style="background:white;border-radius:16px;padding:28px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
+            <h3 style="margin:0 0 20px;">Edit Teacher</h3>
+            <form method="POST" action="/admin/edit_teacher">
+                <input type="hidden" name="teacher_id" id="edit-teacher-id">
+                <div class="form-group">
+                    <label>Username</label>
+                    <input type="text" name="username" id="edit-teacher-username" required>
+                </div>
+                <div class="form-group">
+                    <label>Display Name</label>
+                    <input type="text" name="display_name" id="edit-teacher-display" required>
+                </div>
+                <div style="display:flex;gap:10px;margin-top:20px;">
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                    <button type="button" class="btn" onclick="closeEditTeacher()">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- CLASSROOMS SECTION -->
+    <div id="classrooms" class="section">
+        <div class="grid">
+            <div class="card">
+                <h2>Add Classroom</h2>
+                <form method="POST" action="/admin/add_classroom">
+                    <div class="form-group">
+                        <label>Classroom Name</label>
+                        <input type="text" name="name" placeholder="e.g. A2" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Classroom Code</label>
+                        <input type="text" name="code" placeholder="e.g. CS-A2-2024" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Classroom</button>
+                </form>
+            </div>
+            <div class="card">
+                <h2>All Classrooms</h2>
+                <table>
+                    <tr><th>ID</th><th>Name</th><th>Code</th><th>Action</th></tr>
+                    {% for c in classrooms %}
+                    <tr>
+                        <td>{{ c[0] }}</td>
+                        <td>{{ c[1] }}</td>
+                        <td>{{ c[2] }}</td>
+                        <td><a href="/admin/delete_classroom/{{ c[0] }}" class="btn btn-danger" onclick="return confirm('Delete this classroom?')">Delete</a></td>
+                    </tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- STUDENTS SECTION -->
+    <div id="students" class="section">
+        <div class="grid">
+            <div class="card">
+                <h2>Add Student</h2>
+                <form method="POST" action="/admin/add_student">
+                    <div class="form-group">
+                        <label>Student ID</label>
+                        <input type="text" name="student_id" placeholder="e.g. 2024001" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Full Name</label>
+                        <input type="text" name="name" placeholder="e.g. John Doe" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" name="password" placeholder="Set password" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Assign Classroom</label>
+                        <select name="classroom_id" required>
+                            <option value="">Select Classroom</option>
+                            {% for c in classrooms %}
+                            <option value="{{ c[0] }}">{{ c[1] }} ({{ c[2] }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Add Student</button>
+                </form>
+            </div>
+
+            <div class="card full">
+                <h2>Students by Classroom</h2>
+                {% for c in classrooms %}
+                <div style="margin-bottom:24px;">
+                    <div style="background:#3498db;color:white;padding:10px 16px;border-radius:8px;margin-bottom:10px;font-weight:700;font-size:15px;">
+                        🏫 {{ c[1] }} — {{ c[2] }}
+                        <span style="float:right;font-size:13px;font-weight:400;">
+                            {{ students|selectattr('3', 'equalto', c[1])|list|length }} students
+                        </span>
+                    </div>
+                    <table>
+                        <tr><th>Student ID</th><th>Name</th><th>Action</th></tr>
+                        {% for s in students %}
+                        {% if s[3] == c[1] %}
+                        <tr>
+                            <td>{{ s[1] }}</td>
+                            <td>{{ s[2] }}</td>
+                            <td style="display:flex;gap:6px;">
+                                <button class="btn btn-primary" style="padding:4px 10px;font-size:0.8rem;" onclick="moveStudent({{ s[0] }}, '{{ s[1] }}', '{{ s[2] }}')">Move</button>
+                                <a href="/admin/delete_student/{{ s[0] }}" class="btn btn-danger" onclick="return confirm('Delete this student?')">Delete</a>
+                            </td>
+                        </tr>
+                        {% endif %}
+                        {% endfor %}
+                    </table>
+                </div>
+                {% endfor %}
+
+                <!-- Students with no classroom -->
+                {% set unassigned = students|selectattr('3', 'equalto', 'No Classroom')|list %}
+                {% if unassigned %}
+                <div style="margin-bottom:24px;">
+                    <div style="background:#e74c3c;color:white;padding:10px 16px;border-radius:8px;margin-bottom:10px;font-weight:700;font-size:15px;">
+                        ⚠️ No Classroom Assigned
+                    </div>
+                    <table>
+                        <tr><th>ID</th><th>Student ID</th><th>Name</th><th>Action</th></tr>
+                        {% for s in unassigned %}
+                        <tr>
+                            <td>{{ s[0] }}</td>
+                            <td>{{ s[1] }}</td>
+                            <td>{{ s[2] }}</td>
+                            <td><a href="/admin/delete_student/{{ s[0] }}" class="btn btn-danger" onclick="return confirm('Delete this student?')">Delete</a></td>
+                        </tr>
+                        {% endfor %}
+                    </table>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <!-- Move Student Modal -->
+    <div id="move-student-modal" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.5);z-index:9999;justify-content:center;align-items:center;">
+        <div style="background:white;border-radius:16px;padding:28px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
+            <h3 style="margin:0 0 8px;">Move Student</h3>
+            <p id="move-student-name" style="color:#6b7280;margin:0 0 20px;font-size:0.9rem;"></p>
+            <form method="POST" action="/admin/move_student">
+                <input type="hidden" name="student_id" id="move-student-id">
+                <div class="form-group">
+                    <label>Move to Classroom</label>
+                    <select name="classroom_id" required style="width:100%;padding:10px;border-radius:8px;border:1.5px solid #d1d5db;">
+                        <option value="">Select Classroom</option>
+                        {% for c in classrooms %}
+                        <option value="{{ c[0] }}">{{ c[1] }} ({{ c[2] }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div style="display:flex;gap:10px;margin-top:20px;">
+                    <button type="submit" class="btn btn-primary">Move Student</button>
+                    <button type="button" class="btn" onclick="closeMoveStudent()">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+        <!-- CHANGE PASSWORD SECTION -->
+        <div id="password" class="section">
+            <div class="grid">
+                <div class="card">
+                    <h2>Change Student Password</h2>
+                    <form method="POST" action="/admin/change_password">
+                        <input type="hidden" name="type" value="student">
+                        <div class="form-group">
+                            <label>Student ID</label>
+                            <input type="text" name="student_id" placeholder="e.g. 2024001" required>
+                        </div>
+                        <div class="form-group">
+                            <label>New Password</label>
+                            <input type="password" name="new_password" placeholder="Enter new password" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Change Password</button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h2>Change Teacher Password</h2>
+                    <form method="POST" action="/admin/change_teacher_password">
+                        <div class="form-group">
+                            <label>Teacher Username</label>
+                            <select name="teacher_id" required>
+                                <option value="">Select Teacher</option>
+                                {% for t in teachers %}
+                                <option value="{{ t[0] }}">{{ t[2] }} ({{ t[1] }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>New Password</label>
+                            <input type="password" name="new_password" placeholder="Enter new password" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Change Password</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+<script>
+
+function editTeacher(id, username, displayName) {
+    document.getElementById('edit-teacher-id').value = id;
+    document.getElementById('edit-teacher-username').value = username;
+    document.getElementById('edit-teacher-display').value = displayName;
+    document.getElementById('edit-teacher-modal').style.display = 'flex';
+}
+
+function closeEditTeacher() {
+    document.getElementById('edit-teacher-modal').style.display = 'none';
+}
+
+function showSection(name) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.getElementById(name).classList.add('active');
+    event.target.classList.add('active');
+}
+// Auto select tab from URL
+const urlParams = new URLSearchParams(window.location.search);
+const tab = urlParams.get('tab');
+const error = urlParams.get('error');
+
+if (tab) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    const section = document.getElementById(tab);
+    if (section) section.classList.add('active');
+    const tabBtn = Array.from(document.querySelectorAll('.tab'))
+        .find(t => t.getAttribute('onclick') && t.getAttribute('onclick').includes(tab));
+    if (tabBtn) tabBtn.classList.add('active');
+}
+
+function moveStudent(id, studentId, name) {
+    document.getElementById('move-student-id').value = id;
+    document.getElementById('move-student-name').textContent = `Student: ${studentId} — ${name}`;
+    document.getElementById('move-student-modal').style.display = 'flex';
+}
+
+function closeMoveStudent() {
+    document.getElementById('move-student-modal').style.display = 'none';
+}
+
+if (error) {
+    alert('⚠️ ' + error);
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teacher Dashboard | Offline Lab Monitor</title>
+    <script src="/static/lib/node_modules/socket.io-client/dist/socket.io.min.js"></script>
+    <style>
+        :root {
+            --bg: #ffffff;
+            --bg-2: #f3f4f6;
+            --panel: rgba(255, 255, 255, 0.95);
+            --panel-soft: rgba(243, 244, 246, 0.8);
+            --line: rgba(209, 213, 219, 0.6);
+            --text: #1f2937;
+            --muted: #6b7280;
+            --good: #10b981;
+            --warn: #f59e0b;
+            --bad: #ef4444;
+            --accent: #3b82f6;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            color: var(--text);
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            background:
+                radial-gradient(circle at top right, rgba(59, 130, 246, 0.1), transparent 22%),
+                radial-gradient(circle at top left, rgba(16, 185, 129, 0.1), transparent 20%),
+                linear-gradient(180deg, #ffffff 0%, #f3f4f6 50%, #fffbeb 100%);
+        }
+
+        .page { padding: 20px; display: grid; gap: 18px; }
+
+        .topbar,
+        .panel,
+        .student-card,
+        .detail-shell,
+        .alert-item,
+        .roster-item {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.97) 0%, rgba(248, 250, 252, 0.9) 100%);
+            border: 2px solid rgba(139, 92, 246, 0.15);
+            border-radius: 20px;
+            box-shadow: 0 24px 60px rgba(139, 92, 246, 0.08);
+            backdrop-filter: blur(10px);
+        }
+
+        .topbar {
+            padding: 20px 22px;
+            display: grid;
+            grid-template-columns: 1.4fr 1fr;
+            gap: 18px;
+            position: relative;
+            z-index: 100;
+        }
+
+.title-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.title-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+        .headline h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1; }
+        .headline p { margin: 12px 0 0; color: #4b5563; line-height: 1.6; max-width: 62ch; font-weight: 500; }
+
+        .top-actions {
+            margin-top: 14px;
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: flex-start;
+        }
+
+        .chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            border-radius: 999px;
+            background: rgba(229, 231, 235, 0.9);
+            border: 1.5px solid rgba(156, 163, 175, 0.4);
+            color: #374151;
+            font-size: 0.82rem;
+            font-weight: 500;
+        }
+
+        .chip.good { color: #047857; background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15)); border-color: rgba(16, 185, 129, 0.5); }
+        .chip.warn { color: #b45309; background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 146, 60, 0.15)); border-color: rgba(245, 158, 11, 0.5); }
+        .chip.bad  { color: #991b1b; background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15)); border-color: rgba(239, 68, 68, 0.5); }
+
+        .btn-danger-small {
+            padding: 8px 14px; border-radius: 999px;
+            border: 1.5px solid rgba(239, 68, 68, 0.5);
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15));
+            color: #991b1b; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+        }
+        .btn-danger-small:hover { background: linear-gradient(135deg, rgba(239, 68, 68, 0.35), rgba(249, 115, 22, 0.25)); }
+
+        .btn-monitor {
+            padding: 8px 14px; border-radius: 999px;
+            border: 1.5px solid rgba(59, 130, 246, 0.5);
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(37, 99, 235, 0.15));
+            color: #1e40af; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+            text-decoration: none; display: inline-block;
+        }
+        .btn-monitor:hover { background: linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(37, 99, 235, 0.25)); transform: translateY(-1px); }
+
+        .view-toggle {
+            padding: 8px 14px; border-radius: 999px;
+            border: 1px solid var(--line);
+            background: rgba(243, 244, 246, 0.8);
+            color: var(--text); font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+        }
+        .view-toggle.active { background: rgba(59, 130, 246, 0.12); color: #1e40af; border-color: rgba(59, 130, 246, 0.3); }
+
+        .student-grid.list-view { grid-template-columns: 1fr; }
+        .student-card.list-item { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
+        .student-card.list-item .preview { min-height: auto; max-height: none; }
+
+        .student-section-header {
+            grid-column: 1 / -1; padding: 14px 18px; border-radius: 16px;
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            background: rgba(59, 130, 246, 0.08); color: #1e40af; font-weight: 700; font-size: 0.96rem;
+        }
+
+        .logout { color: #374151; text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+
+        .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+        .stat {
+            padding: 16px; border-radius: 18px;
+            background: rgba(243, 244, 246, 0.95);
+            border: 1.5px solid rgba(156, 163, 175, 0.3);
+        }
+        .stat span { display: block; color: #4b5563; font-size: 0.82rem; font-weight: 500; }
+        .stat strong { display: block; margin-top: 6px; font-size: 1.9rem; color: #111827; }
+
+        .layout { display: grid; grid-template-columns: minmax(0, 1.4fr) 420px; gap: 18px; }
+        .left-stack, .right-stack { display: grid; gap: 18px; align-content: start; }
+
+        .panel { padding: 16px; }
+        .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .panel-header h2 { margin: 0; font-size: 1.02rem; }
+        .panel-header span { color: #4b5563; font-size: 0.84rem; font-weight: 500; }
+
+        .overview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .alert-list, .roster-list, .meta-grid, .similarity-list, .version-list { display: grid; gap: 10px; }
+
+        .alert-item, .roster-item {
+            padding: 12px 14px;
+            background: rgba(243, 244, 246, 0.95);
+            border-left: 3px solid rgba(59, 130, 246, 0.4);
+        }
+
+        .alert-item strong, .roster-item strong, .meta-item strong, .similarity-item strong, .version-item strong {
+            display: block; font-size: 0.88rem; color: #111827;
+        }
+        .alert-item span, .roster-item span, .meta-item span, .similarity-item span, .version-item span {
+            display: block; margin-top: 4px; color: #4b5563; font-size: 0.79rem; line-height: 1.5;
+        }
+
+        .student-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+
+        .student-card {
+            padding: 16px;
+            transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.3s ease, box-shadow 0.3s ease;
+            animation: fadeInUp 0.6s ease forwards;
+            opacity: 0;
+        }
+
+        .student-card:hover { 
+            transform: translateY(-6px) !important; 
+            border-color: rgba(59, 130, 246, 0.4); 
+            box-shadow: 0 28px 70px rgba(59, 130, 246, 0.12); 
+            cursor: pointer;
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .student-card:hover { transform: translateY(-4px); border-color: rgba(59, 130, 246, 0.4); box-shadow: 0 28px 70px rgba(59, 130, 246, 0.12); }
+        .student-card.selected { border-color: rgba(59, 130, 246, 0.5); box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.2); }
+        .student-card.warning { border-color: rgba(220, 118, 118, 0.4); }
+        .student-card.locked { border-color: rgba(245, 158, 11, 0.4); }
+
+        .student-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+        .student-head h3 { margin: 0; font-size: 1rem; }
+        .student-head p { margin: 5px 0 0; color: #4b5563; font-size: 0.78rem; line-height: 1.45; font-weight: 500; }
+
+        .badge-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+
+        .badge {
+            padding: 6px 9px; border-radius: 999px; font-size: 0.76rem;
+            background: rgba(229, 231, 235, 0.9);
+            border: 1px solid rgba(156, 163, 175, 0.4); color: #374151; font-weight: 500;
+        }
+        .badge.good { color: #047857; background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15)); border-color: rgba(16, 185, 129, 0.5); }
+        .badge.warn { color: #b45309; background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 146, 60, 0.15)); border-color: rgba(245, 158, 11, 0.5); }
+        .badge.bad  { color: #991b1b; background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15)); border-color: rgba(239, 68, 68, 0.5); }
+
+        .preview {
+            min-height: 124px; max-height: 124px; overflow: auto; padding: 12px; border-radius: 14px;
+            background: #1f2937; border: 2px solid rgba(59, 130, 246, 0.2);
+            font-family: Consolas, "Courier New", monospace; font-size: 0.78rem; color: #e5e7eb;
+            white-space: pre-wrap; line-height: 1.5;
+        }
+
+        .actions { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+        button {
+            border: 1.5px solid rgba(139, 92, 246, 0.2); border-radius: 12px; padding: 10px 12px;
+            font-size: 0.82rem; font-weight: 700; cursor: pointer;
+            background: linear-gradient(135deg, rgba(243, 244, 246, 0.9), rgba(240, 249, 255, 0.8));
+            color: var(--text); transition: all 0.2s ease;
+        }
+        button:hover { background: linear-gradient(135deg, rgba(230, 236, 248, 0.9), rgba(224, 242, 254, 0.8)); border-color: rgba(59, 130, 246, 0.3); }
+
+        .btn-primary {
+            background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+            border: 0; color: #ffffff; box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3); transition: all 0.2s ease;
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4); }
+        .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+        .btn-danger { color: #991b1b; border-color: rgba(239, 68, 68, 0.5); background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); }
+        .btn-warn   { color: #b45309; border-color: rgba(245, 158, 11, 0.5); background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); }
+
+        .detail-shell {
+            min-height: 760px;
+            display: grid;
+            grid-template-rows: auto auto 1fr auto auto;
+            overflow: hidden;
+        }
+
+        .detail-head, .detail-meta { padding: 16px; border-bottom: 1px solid var(--line); }
+        .detail-head h2, .detail-meta h3 { margin: 0; font-size: 1rem; }
+        .detail-head p, .detail-meta p { margin: 8px 0 0; color: #4b5563; font-size: 0.84rem; line-height: 1.5; font-weight: 500; }
+
+        .detail-code {
+            min-height: 280px; overflow: auto; padding: 16px; background: #1f2937;
+            font-family: Consolas, "Courier New", monospace; font-size: 0.84rem;
+            white-space: pre-wrap; line-height: 1.58; color: #e5e7eb;
+        }
+
+        .detail-actions {
+            padding: 16px;
+            display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+            border-top: 1px solid var(--line);
+        }
+
+        .meta-item, .similarity-item, .version-item {
+            padding: 12px; border-radius: 14px;
+            background: rgba(243, 244, 246, 0.95);
+            border: 1.5px solid rgba(156, 163, 175, 0.3);
+        }
+
+        .classroom-selector { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .classroom-select {
+            padding: 8px 12px; border-radius: 999px;
+            border: 1.5px solid rgba(59, 130, 246, 0.3);
+            background: rgba(243, 244, 246, 0.9); color: var(--text);
+            font-size: 0.82rem; font-weight: 600; cursor: pointer; min-width: 180px;
+        }
+        .classroom-select:focus { outline: none; border-color: rgba(59, 130, 246, 0.6); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15); }
+        .btn-create-classroom {
+            padding: 8px 14px; border-radius: 999px;
+            border: 1.5px solid rgba(16, 185, 129, 0.5);
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15));
+            color: #047857; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+        }
+        .btn-create-classroom:hover { background: linear-gradient(135deg, rgba(16, 185, 129, 0.35), rgba(34, 197, 94, 0.25)); transform: translateY(-1px); }
+
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 10000; }
+        .modal-overlay.active { display: flex; }
+        .modal-content { background: #fff; border-radius: 20px; padding: 24px; width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+        .modal-header h3 { margin: 0; font-size: 1.2rem; color: var(--text); }
+        .modal-close { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--muted); padding: 4px 8px; }
+        .modal-close:hover { color: var(--bad); background: none; }
+        .modal-body { display: flex; flex-direction: column; gap: 14px; }
+        .modal-body label { font-size: 0.88rem; color: var(--muted); margin-bottom: 4px; display: block; }
+        .modal-body input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px solid rgba(209,213,219,0.6); font-size: 1rem; text-transform: uppercase; }
+        .modal-body input:focus { outline: none; border-color: rgba(16,185,129,0.6); box-shadow: 0 0 0 3px rgba(16,185,129,0.15); }
+        .modal-footer { margin-top: 18px; display: flex; gap: 10px; justify-content: flex-end; }
+        .modal-footer button { padding: 10px 18px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+        .btn-cancel { background: rgba(243,244,246,0.9); border: 1.5px solid rgba(209,213,219,0.6); }
+        .btn-confirm { background: linear-gradient(90deg, #10b981 0%, #059669 100%); border: 0; color: #fff; }
+
+        .notification-wrapper { position: relative; display: inline-block; margin-left: auto; }
+        .notification-bell {
+            position: relative; cursor: pointer; padding: 8px; border-radius: 50%;
+            background: rgba(243,244,246,0.8); border: 1px solid var(--line); transition: all 0.2s;
+            display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+        }
+        .notification-bell:hover { background: rgba(229,231,235,1); transform: scale(1.05); }
+        .notification-bell svg { width: 20px; height: 20px; fill: #4b5563; }
+        .notification-badge {
+            position: absolute; top: -2px; right: -2px; background: var(--bad); color: white;
+            font-size: 0.7rem; font-weight: bold; height: 18px; min-width: 18px; padding: 0 4px;
+            border-radius: 10px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff;
+        }
+        .notification-dropdown {
+            position: absolute; top: 100%; right: 0; width: 320px; background: #fff;
+            border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+            z-index: 1000; display: none; margin-top: 8px; overflow: hidden;
+        }
+        .notification-dropdown.active { display: block; animation: slideDown 0.2s ease-out; }
+        @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+        .notification-header { padding: 12px 16px; border-bottom: 1px solid var(--line); background: #f9fafb; display: flex; justify-content: space-between; align-items: center; }
+        .notification-header h4 { margin: 0; font-size: 0.9rem; color: var(--text); }
+        .clear-notifs { background: none; border: none; color: var(--muted); font-size: 0.75rem; cursor: pointer; padding: 0; }
+        .clear-notifs:hover { color: var(--bad); background: none; }
+        .notification-list { max-height: 300px; overflow-y: auto; }
+        .notification-item { padding: 12px 16px; border-bottom: 1px solid rgba(209,213,219,0.3); display: flex; gap: 12px; align-items: flex-start; }
+        .notification-item:last-child { border-bottom: none; }
+        .notification-icon { width: 32px; height: 32px; border-radius: 50%; background: rgba(239,68,68,0.1); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .notification-icon svg { width: 16px; height: 16px; fill: var(--bad); }
+        .notification-content { flex: 1; }
+        .notification-content strong { display: block; font-size: 0.85rem; color: var(--text); margin-bottom: 2px; }
+        .notification-content p { margin: 0; font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
+        .notification-time { font-size: 0.7rem; color: #9ca3af; margin-top: 4px; display: block; }
+        .empty-notifs { padding: 20px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+        .toast {
+            background: #fff; border-left: 4px solid var(--bad); padding: 16px; border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15); min-width: 300px; display: flex; align-items: center; gap: 12px;
+            animation: slideInRight 0.3s ease-out; transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        .toast-icon { width: 24px; height: 24px; background: rgba(239,68,68,0.1); border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .toast-icon svg { width: 14px; height: 14px; fill: var(--bad); }
+        .toast-message { flex: 1; }
+        .toast-message strong { display: block; font-size: 0.9rem; color: var(--text); }
+        .toast-message span { font-size: 0.8rem; color: var(--muted); }
+
+        .inspect-modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0,0,0,0.85); display: none; justify-content: center; align-items: center;
+            z-index: 10000; padding: 20px; box-sizing: border-box;
+        }
+        .inspect-modal-overlay.active { display: flex; }
+
+        .inspect-modal-content {
+            background: #fff; border-radius: 20px; width: 100%; max-width: 1400px; height: 90vh;
+            display: flex; flex-direction: column; overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        .inspect-modal-header {
+            padding: 20px 24px; border-bottom: 1px solid var(--line);
+            display: flex; justify-content: space-between; align-items: center;
+            background: linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(248,250,252,0.9) 100%);
+            flex-shrink: 0;
+        }
+        .inspect-modal-header h2 { margin: 0; font-size: 1.3rem; color: var(--text); }
+        .inspect-modal-close {
+            background: var(--bad); color: white; border: none; border-radius: 10px;
+            padding: 10px 20px; cursor: pointer; font-weight: 700; transition: all 0.2s;
+        }
+        .inspect-modal-close:hover { background: #dc2626; transform: translateY(-2px); }
+
+        .inspect-modal-body {
+            flex: 1; display: grid; grid-template-columns: 2fr 1fr; gap: 0; overflow: hidden;
+        }
+
+        .inspect-code-section {
+            padding: 0; overflow: hidden; display: flex; flex-direction: column;
+            border-right: 1px solid var(--line);
+        }
+
+        .inspect-code-header {
+            padding: 12px 20px; background: #111827; color: #9ca3af;
+            font-size: 0.82rem; border-bottom: 1px solid rgba(255,255,255,0.08);
+            display: flex; gap: 15px; align-items: center; flex-shrink: 0;
+        }
+        .inspect-code-header .dot { width: 12px; height: 12px; border-radius: 50%; }
+        .dot-red { background: #ef4444; }
+        .dot-yellow { background: #f59e0b; }
+        .dot-green { background: #10b981; }
+
+        .inspect-code-container {
+            flex: 1; overflow: auto; padding: 20px 24px; background: #1f2937;
+        }
+
+        .inspect-code-container pre {
+            margin: 0; white-space: pre-wrap;
+            font-family: Consolas, 'Courier New', monospace;
+            font-size: 14px; color: #e5e7eb; line-height: 1.7;
+            counter-reset: line;
+        }
+
+        .code-line { display: flex; gap: 16px; }
+        .code-line-num { color: #4b5563; user-select: none; min-width: 2.5em; text-align: right; flex-shrink: 0; font-size: 13px; padding-top: 1px; }
+        .code-line-text { flex: 1; }
+
+        .inspect-info-section {
+            padding: 20px; background: linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(248,250,252,0.9) 100%);
+            overflow-y: auto;
+        }
+        .inspect-info-section h3 { margin: 0 0 16px; font-size: 1.1rem; color: var(--text); }
+        .inspect-info-grid { display: grid; gap: 10px; }
+        .inspect-info-item { padding: 12px; border-radius: 12px; background: rgba(243,244,246,0.95); border: 1.5px solid rgba(156,163,175,0.3); }
+        .inspect-info-item strong { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+        .inspect-info-item span { display: block; font-size: 0.95rem; color: var(--text); font-weight: 600; }
+
+        .inspect-actions {
+            padding: 16px 20px; border-top: 1px solid var(--line);
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+            background: linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(248,250,252,0.9) 100%);
+            flex-shrink: 0;
+        }
+
+        @media (max-width: 1200px) {
+            .topbar, .layout, .overview-grid { grid-template-columns: 1fr; }
+            .detail-shell { min-height: auto; }
+            .inspect-modal-body { grid-template-columns: 1fr; }
+            .inspect-info-section { border-left: none; border-top: 1px solid var(--line); max-height: 300px; }
+        }
+    </style>
+</head>
+<body>
+<div class="page">
+    <section class="topbar">
+        <div class="headline">
+            <div class="title-row">
+                <h1>Teacher Command Center</h1>
+                <div class="title-actions">
+                    <div id="live-chip" class="chip warn">⏳ Waiting...</div>
+                    <span style="background:#e8f4fd;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;color:#2c3e50;">
+                        🏫 {{ classroom_name }} ({{ classroom_code }})
+                    </span>
+                    <a class="logout" href="/logout">Logout</a>
+                    <div class="notification-wrapper">
+                        <div class="notification-bell" id="notification-bell" title="Notifications">
+                            <svg viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-2 1H8v-6c0-2.48 1.51-4.5 4-4.5s4 2.02 4 4.5v6z"/></svg>
+                            <div class="notification-badge" id="notification-badge" style="display:none;">0</div>
+                        </div>
+                        <div class="notification-dropdown" id="notification-dropdown">
+                            <div class="notification-header">
+                                <h4>Notifications</h4>
+                                <button class="clear-notifs" id="clear-notifs">Clear All</button>
+                            </div>
+                            <div class="notification-list" id="notification-list">
+                                <div class="empty-notifs">No new notifications</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <p>Welcome, {{ teacher_name }}. Watch live student activity, inspect code, review alerts, verify progress, and lock submissions from one place.</p>
+            <div class="top-actions">
+                <button id="exam-mode-btn" type="button" class="btn-warn" style="padding:8px 14px;border-radius:999px;font-size:0.82rem;font-weight:700;">🔒 Exam Mode: OFF</button>
+                <button id="clear-all-btn" type="button" class="btn-danger-small">🗑️ Clear All Sessions</button>
+                <a href="/monitoring" class="btn-monitor">📊 Monitor System</a>
+                <select id="classroom-select" style="display:none;"></select>
+                <button id="delete-classroom-btn" style="display:none;"></button>
+                <button id="admin-menu-btn" type="button" class="view-toggle" style="display:none;">⚙️ Admin</button>
+            </div>
+        </div>
+        <div class="stats">
+            <div class="stat">
+                <span>👥 Total Students</span>
+                <strong id="total-count">0</strong>
+            </div>
+            <div class="stat">
+                <span>🟢 Online</span>
+                <strong id="active-count" style="color:#10b981;">0</strong>
+            </div>
+            <div class="stat">
+                <span>⚠️ Warnings</span>
+                <strong id="warning-count" style="color:#ef4444;">0</strong>
+            </div>
+            <div class="stat">
+                <span>✅ Verified</span>
+                <strong id="verified-count" style="color:#f59e0b;">0</strong>
+            </div>
+        </div>
+    </section>
+
+    <div class="layout">
+        <section class="left-stack">
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Live Student Feed</h2>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span>Click any student card to inspect details</span>
+                        <button id="box-view-btn" type="button" class="view-toggle active">Box View</button>
+                        <button id="list-view-btn" type="button" class="view-toggle">List View</button>
+                    </div>
+                </div>
+                <div id="student-grid" class="student-grid"></div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Live Overview</h2>
+                    <span id="feed-status">Waiting for server updates...</span>
+                </div>
+                <div class="overview-grid">
+                    <div>
+                        <div class="panel-header"><h2>Recent Alerts</h2><span>Warnings and locks</span></div>
+                        <div id="alert-list" class="alert-list"></div>
+                    </div>
+                    <div>
+                        <div class="panel-header"><h2>Roster Snapshot</h2><span>Connected students</span></div>
+                        <div id="roster-list" class="roster-list"></div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-header">
+                    <h2>Similarity Watch</h2>
+                    <span>Top code matches across current student drafts</span>
+                </div>
+                <div id="similarity-list" class="similarity-list"></div>
+            </section>
+        </section>
+
+        <aside class="right-stack">
+            <section class="detail-shell">
+                <div class="detail-head">
+                    <h2 id="detail-title">Select a student</h2>
+                    <p id="detail-summary">The full code view, history, and teacher actions will appear here.</p>
+                </div>
+                <div class="detail-meta">
+                    <h3>Student Metadata</h3>
+                    <div id="detail-meta-grid" class="meta-grid"></div>
+                    <div style="margin-top:12px;">
+                        <h3 style="margin-bottom:10px;">Version History</h3>
+                        <div id="detail-versions" class="version-list"></div>
+                    </div>
+                </div>
+                <div id="detail-code" class="detail-code">// No student selected yet.</div>
+                <div class="detail-actions">
+                    <button id="inspect-btn" type="button">🔍 Inspect Code</button>
+                    <button id="verify-btn" class="btn-primary" type="button">✓ Verify</button>
+                    <button id="lock-btn" class="btn-danger" type="button">🔒 Lock</button>
+                </div>
+
+                <div class="detail-actions" style="border-top:0; padding-top:0;">
+                    <button id="reset-btn" type="button" class="btn-warn">Reset Session</button>
+                    <button id="delete-btn" type="button" class="btn-danger">Delete Student</button>
+                </div>
+            </section>
+        </aside>
+    </div>
+</div>
+
+<!-- Classroom Modal -->
+<div class="modal-overlay" id="classroom-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Create New Classroom</h3>
+            <button class="modal-close" id="modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div>
+                <label for="classroom-name">Classroom Name</label>
+                <input type="text" id="classroom-name" placeholder="e.g., CS101 Section A" maxlength="50">
+            </div>
+            <div>
+                <label for="classroom-code">Classroom Code</label>
+                <input type="text" id="classroom-code" placeholder="e.g., CS101A" maxlength="10">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="modal-cancel">Cancel</button>
+            <button class="btn-confirm" id="modal-confirm">Create Classroom</button>
+        </div>
+    </div>
+</div>
+
+<!-- Exam Mode Modal -->
+<div class="modal-overlay" id="exam-mode-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>🔒 Exam Mode Settings</h3>
+            <button class="modal-close" id="exam-modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="padding:12px;background:rgba(245,158,11,0.1);border-radius:12px;border:1px solid rgba(245,158,11,0.3);margin-bottom:14px;">
+                <strong style="color:#b45309;font-size:0.85rem;">⚠️ Exam Mode will:</strong>
+                <ul style="margin:8px 0 0 20px;color:#92400e;font-size:0.8rem;line-height:1.5;">
+                    <li>Lock student registration (no new logins)</li>
+                    <li>Prevent students from leaving the exam</li>
+                    <li>Enable stricter monitoring</li>
+                </ul>
+            </div>
+            <div>
+                <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="exam-mode-enable" style="width:20px;height:20px;">
+                    <span style="font-size:0.9rem;font-weight:600;">Enable Exam Mode</span>
+                </label>
+            </div>
+            <div style="margin-top:12px;">
+                <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="exam-lock-registration" style="width:20px;height:20px;">
+                    <span style="font-size:0.9rem;font-weight:600;">Lock Student Registration</span>
+                </label>
+                <p style="margin:6px 0 0 30px;color:var(--muted);font-size:0.75rem;">Only pre-registered students can log in</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="exam-modal-cancel">Cancel</button>
+            <button class="btn-confirm" id="exam-modal-confirm" style="background:linear-gradient(90deg,#f59e0b 0%,#d97706 100%);">Apply Settings</button>
+        </div>
+    </div>
+</div>
+
+<!-- Import Students Modal -->
+<div class="modal-overlay" id="import-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>📥 Import Students (CSV)</h3>
+            <button class="modal-close" id="import-modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="padding:12px;background:rgba(59,130,246,0.1);border-radius:12px;border:1px solid rgba(59,130,246,0.3);margin-bottom:14px;">
+                <strong style="color:#1e40af;font-size:0.85rem;">CSV Format:</strong>
+                <code style="display:block;margin:8px 0 0 0;padding:8px;background:#fff;border-radius:8px;font-size:0.75rem;">student_id,name,password</code>
+                <p style="margin:8px 0 0 0;color:var(--muted);font-size:0.75rem;">Password is optional (defaults to student_id)</p>
+            </div>
+            <div>
+                <label for="import-classroom-select" style="font-size:0.88rem;color:var(--muted);margin-bottom:4px;display:block;">Assign to Classroom:</label>
+                <select id="import-classroom-select" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(209,213,219,0.6);font-size:1rem;">
+                    <option value="">Select a classroom...</option>
+                </select>
+            </div>
+            <div style="margin-top:14px;">
+                <label for="import-file" style="font-size:0.88rem;color:var(--muted);margin-bottom:4px;display:block;">CSV File:</label>
+                <input type="file" id="import-file" accept=".csv" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(209,213,219,0.6);font-size:0.9rem;">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="import-modal-cancel">Cancel</button>
+            <button class="btn-confirm" id="import-modal-confirm">Import Students</button>
+        </div>
+    </div>
+</div>
+
+<!-- Admin Menu Modal -->
+<div class="modal-overlay" id="admin-modal">
+    <div class="modal-content" style="max-width:600px;">
+        <div class="modal-header">
+            <h3>⚙️ Admin Panel</h3>
+            <button class="modal-close" id="admin-modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div style="display:grid;gap:12px;">
+                <button id="admin-manage-teachers-btn" type="button" style="padding:14px 18px;border-radius:12px;border:1.5px solid rgba(59,130,246,0.3);background:linear-gradient(135deg,rgba(59,130,246,0.1),rgba(139,92,246,0.1));color:#1e40af;font-size:0.9rem;font-weight:700;cursor:pointer;text-align:left;">
+                    👥 Manage Teachers
+                    <span style="display:block;font-size:0.75rem;font-weight:400;color:var(--muted);margin-top:4px;">Create, edit, or delete teacher accounts</span>
+                </button>
+                <button id="admin-view-all-classrooms-btn" type="button" style="padding:14px 18px;border-radius:12px;border:1.5px solid rgba(16,185,129,0.3);background:linear-gradient(135deg,rgba(16,185,129,0.1),rgba(34,197,94,0.1));color:#047857;font-size:0.9rem;font-weight:700;cursor:pointer;text-align:left;">
+                    🏫 View All Classrooms
+                    <span style="display:block;font-size:0.75rem;font-weight:400;color:var(--muted);margin-top:4px;">See all classrooms across all teachers</span>
+                </button>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="admin-modal-cancel">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Manage Teachers Modal -->
+<div class="modal-overlay" id="manage-teachers-modal">
+    <div class="modal-content" style="max-width:700px;">
+        <div class="modal-header">
+            <h3>👥 Manage Teachers</h3>
+            <button class="modal-close" id="manage-teachers-modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <button id="add-teacher-btn" type="button" class="btn-confirm" style="margin-bottom:14px;">+ Add New Teacher</button>
+            <div id="teachers-list" style="max-height:400px;overflow-y:auto;display:grid;gap:10px;">
+                <p style="color:var(--muted);text-align:center;">Loading...</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="manage-teachers-modal-cancel">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Add Teacher Modal -->
+<div class="modal-overlay" id="add-teacher-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>+ Add New Teacher</h3>
+            <button class="modal-close" id="add-teacher-modal-close">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div>
+                <label for="new-teacher-username">Username</label>
+                <input type="text" id="new-teacher-username" placeholder="e.g., teacher2" maxlength="50">
+            </div>
+            <div>
+                <label for="new-teacher-password">Password</label>
+                <input type="password" id="new-teacher-password" placeholder="Enter password" maxlength="100">
+            </div>
+            <div>
+                <label for="new-teacher-display-name">Display Name</label>
+                <input type="text" id="new-teacher-display-name" placeholder="e.g., Mr. Smith" maxlength="100">
+            </div>
+            <div style="margin-top:12px;">
+                <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="new-teacher-is-admin" style="width:20px;height:20px;">
+                    <span style="font-size:0.9rem;font-weight:600;">Grant Admin Privileges</span>
+                </label>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" id="add-teacher-modal-cancel">Cancel</button>
+            <button class="btn-confirm" id="add-teacher-modal-confirm">Create Teacher</button>
+        </div>
+    </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- INSPECT MODAL -->
+<div class="inspect-modal-overlay" id="inspect-modal-overlay">
+    <div class="inspect-modal-content">
+        <div class="inspect-modal-header">
+            <h2 id="inspect-modal-title">Student Code Inspection</h2>
+            <button class="inspect-modal-close" id="inspect-modal-close">✕ Close</button>
+        </div>
+        <div class="inspect-modal-body">
+            <div class="inspect-code-section">
+                <div class="inspect-code-header">
+                    <span class="dot dot-red"></span>
+                    <span class="dot dot-yellow"></span>
+                    <span class="dot dot-green"></span>
+                    &nbsp;&nbsp;
+                    <span id="inspect-code-filename">main.py</span>
+                    &nbsp;·&nbsp;
+                    <span id="inspect-code-language">PYTHON</span>
+                    &nbsp;·&nbsp;
+                    <span id="inspect-code-length">0 chars</span>
+                </div>
+                <div class="inspect-code-container" id="inspect-code-container"></div>
+            </div>
+            <div class="inspect-info-section">
+                <h3>Student Information</h3>
+                <div class="inspect-info-grid" id="inspect-info-grid"></div>
+            </div>
+        </div>
+        <div class="inspect-actions">
+            <button id="inspect-verify-btn" class="btn-primary" type="button">✓ Verify Submission</button>
+            <button id="inspect-lock-btn" class="btn-danger" type="button">🔒 Lock Student</button>
+            <button id="inspect-run-btn" type="button" style="background:#8b5cf6;color:white;border:none;padding:8px 16px;border-radius:8px;cursor:pointer;font-weight:600;">▶ Run Code</button>
+            <button id="inspect-refresh-btn" type="button">🔄 Refresh</button>
+        </div>
+        <!-- Run Output Box -->
+        <div id="inspect-run-output" style="display:none;margin:12px 16px;background:#1e1e1e;color:#d4d4d4;padding:12px;border-radius:8px;font-family:monospace;font-size:13px;white-space:pre-wrap;max-height:200px;overflow-y:auto;">
+        </div>
+    </div>
+</div>
+
+<script>
+    // ─────────────────────────────────────────────
+    // State
+    // ─────────────────────────────────────────────
+    const socket = io();
+    const students = new Map();
+    let selectedStudentId = null;
+    let viewMode = 'box';
+    let notifications = [];
+    let classrooms = [];
+    let selectedClassroomId = '';
+    let currentInspectStudentId = null;
+    let examModeActive = false;
+    let isAdmin = false;
+
+    // ─────────────────────────────────────────────
+    // DOM refs
+    // ─────────────────────────────────────────────
+    const dom = {
+        totalCount:             document.getElementById('total-count'),
+        activeCount:            document.getElementById('active-count'),
+        warningCount:           document.getElementById('warning-count'),
+        verifiedCount:          document.getElementById('verified-count'),
+        feedStatus:             document.getElementById('feed-status'),
+        liveChip:               document.getElementById('live-chip'),
+        alertList:              document.getElementById('alert-list'),
+        rosterList:             document.getElementById('roster-list'),
+        studentGrid:            document.getElementById('student-grid'),
+        detailTitle:            document.getElementById('detail-title'),
+        detailSummary:          document.getElementById('detail-summary'),
+        detailMetaGrid:         document.getElementById('detail-meta-grid'),
+        detailVersions:         document.getElementById('detail-versions'),
+        detailCode:             document.getElementById('detail-code'),
+        inspectBtn:             document.getElementById('inspect-btn'),
+        verifyBtn:              document.getElementById('verify-btn'),
+        lockBtn:                document.getElementById('lock-btn'),
+        resetBtn:               document.getElementById('reset-btn'),
+        deleteBtn:              document.getElementById('delete-btn'),
+        boxViewBtn:             document.getElementById('box-view-btn'),
+        listViewBtn:            document.getElementById('list-view-btn'),
+        clearAllBtn:            document.getElementById('clear-all-btn'),
+        similarityList:         document.getElementById('similarity-list'),
+        classroomSelect:        document.getElementById('classroom-select'),
+        modalClose:             document.getElementById('modal-close'),
+        modalCancel:            document.getElementById('modal-cancel'),
+        modalConfirm:           document.getElementById('modal-confirm'),
+        notificationBell:       document.getElementById('notification-bell'),
+        notificationBadge:      document.getElementById('notification-badge'),
+        notificationDropdown:   document.getElementById('notification-dropdown'),
+        notificationList:       document.getElementById('notification-list'),
+        clearNotifsBtn:         document.getElementById('clear-notifs'),
+        toastContainer:         document.getElementById('toast-container'),
+        inspectModalOverlay:    document.getElementById('inspect-modal-overlay'),
+        inspectModalTitle:      document.getElementById('inspect-modal-title'),
+        inspectModalClose:      document.getElementById('inspect-modal-close'),
+        inspectCodeContainer:   document.getElementById('inspect-code-container'),
+        inspectCodeFilename:    document.getElementById('inspect-code-filename'),
+        inspectCodeLanguage:    document.getElementById('inspect-code-language'),
+        inspectCodeLength:      document.getElementById('inspect-code-length'),
+        inspectInfoGrid:        document.getElementById('inspect-info-grid'),
+        inspectVerifyBtn:       document.getElementById('inspect-verify-btn'),
+        inspectLockBtn:         document.getElementById('inspect-lock-btn'),
+        inspectRefreshBtn:      document.getElementById('inspect-refresh-btn'),
+        examModeBtn:            document.getElementById('exam-mode-btn'),
+        examModeModal:          document.getElementById('exam-mode-modal'),
+        examModalClose:         document.getElementById('exam-modal-close'),
+        examModalCancel:        document.getElementById('exam-modal-cancel'),
+        examModalConfirm:       document.getElementById('exam-modal-confirm'),
+        examModeEnable:         document.getElementById('exam-mode-enable'),
+        examLockRegistration:   document.getElementById('exam-lock-registration'),
+        adminMenuBtn:           document.getElementById('admin-menu-btn'),
+        adminModal:             document.getElementById('admin-modal'),
+        adminModalClose:        document.getElementById('admin-modal-close'),
+        adminModalCancel:       document.getElementById('admin-modal-cancel'),
+        adminManageTeachersBtn: document.getElementById('admin-manage-teachers-btn'),
+        adminViewAllClassroomsBtn: document.getElementById('admin-view-all-classrooms-btn'),
+        manageTeachersModal:    document.getElementById('manage-teachers-modal'),
+        manageTeachersModalClose: document.getElementById('manage-teachers-modal-close'),
+        manageTeachersModalCancel: document.getElementById('manage-teachers-modal-cancel'),
+        teachersList:           document.getElementById('teachers-list'),
+        addTeacherBtn:          document.getElementById('add-teacher-btn'),
+        addTeacherModal:        document.getElementById('add-teacher-modal'),
+        addTeacherModalClose:   document.getElementById('add-teacher-modal-close'),
+        addTeacherModalCancel:  document.getElementById('add-teacher-modal-cancel'),
+        addTeacherModalConfirm: document.getElementById('add-teacher-modal-confirm'),
+        newTeacherUsername:     document.getElementById('new-teacher-username'),
+        newTeacherPassword:     document.getElementById('new-teacher-password'),
+        newTeacherDisplayName:  document.getElementById('new-teacher-display-name'),
+        newTeacherIsAdmin:      document.getElementById('new-teacher-is-admin')
+    };
+
+    // ─────────────────────────────────────────────
+    // Helpers
+    // ─────────────────────────────────────────────
+    function formatTimestamp(value) {
+        if (!value) return 'Not yet';
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+    }
+
+    function setChip(element, text, type) {
+        element.className = `chip${type ? ` ${type}` : ''}`;
+        element.textContent = text;
+    }
+
+    function statusBadge(student) {
+        if (student.online_status === 'online') return 'good';
+        return 'bad';
+    }
+
+    function createBadge(text, type) {
+        return `<span class="badge ${type || ''}">${text}</span>`;
+    }
+
+    function renderCodeIntoContainer(code) {
+        const container = dom.inspectCodeContainer;
+        container.innerHTML = '';
+
+        if (!code || code.trim() === '') {
+            container.innerHTML = '<div style="color:#6b7280;font-style:italic;padding:8px 0;">// This student has not written any code yet.</div>';
+            return;
+        }
+
+        const lines = code.split('\n');
+        const table = document.createElement('table');
+        table.style.cssText = 'border-collapse:collapse;width:100%;font-family:Consolas,"Courier New",monospace;font-size:14px;line-height:1.7;';
+
+        lines.forEach((line, i) => {
+            const tr = document.createElement('tr');
+            tr.style.cssText = 'vertical-align:top;';
+
+            const tdNum = document.createElement('td');
+            tdNum.textContent = i + 1;
+            tdNum.style.cssText = 'color:#4b5563;text-align:right;padding:0 16px 0 0;user-select:none;min-width:3em;white-space:nowrap;border-right:1px solid rgba(255,255,255,0.08);';
+
+            const tdCode = document.createElement('td');
+            tdCode.style.cssText = 'color:#e5e7eb;padding:0 0 0 16px;white-space:pre-wrap;word-break:break-all;width:100%;';
+            tdCode.textContent = line || '';
+
+            tr.appendChild(tdNum);
+            tr.appendChild(tdCode);
+            table.appendChild(tr);
+        });
+
+        container.appendChild(table);
+    }
+
+    // ─────────────────────────────────────────────
+    // Render helpers
+    // ─────────────────────────────────────────────
+    function renderAlerts(alerts) {
+        dom.alertList.innerHTML = '';
+        if (!alerts.length) {
+            dom.alertList.innerHTML = '<div class="alert-item"><strong>No active alerts</strong><span>Warnings, fullscreen exits, and locked submissions will appear here.</span></div>';
+            return;
+        }
+        alerts.forEach((alert) => {
+            const item = document.createElement('div');
+            item.className = 'alert-item';
+            item.innerHTML = `<strong>${alert.student_id}</strong><span>${alert.message} • ${formatTimestamp(alert.timestamp)}</span>`;
+            dom.alertList.appendChild(item);
+        });
+    }
+
+    function renderRoster() {
+        const list = [...students.values()].sort((a, b) => a.student_id.localeCompare(b.student_id));
+        dom.rosterList.innerHTML = '';
+        if (!list.length) {
+            dom.rosterList.innerHTML = '<div class="roster-item"><strong>No students connected</strong><span>Student logins will appear here after they enter the portal.</span></div>';
+            return;
+        }
+        list.forEach((student) => {
+            const item = document.createElement('div');
+            item.className = 'roster-item';
+            item.innerHTML = `
+                <strong>${student.student_id} • ${student.name}</strong>
+                <span>${student.current_file || 'No file selected'} • ${student.online_status === 'online' ? '🟢 Online' : '🔴 Offline'} • last active ${formatTimestamp(student.last_active)}</span>
+            `;
+            dom.rosterList.appendChild(item);
+        });
+    }
+
+    function selectStudent(studentId) {
+        selectedStudentId = studentId;
+        renderGrid();
+        renderDetail(studentId);
+    }
+
+    function renderSectionHeader(title) {
+        const header = document.createElement('div');
+        header.className = 'student-section-header';
+        header.textContent = title;
+        return header;
+    }
+
+    function renderStudentCard(student) {
+        const selected = selectedStudentId === student.student_id ? 'selected' : '';
+        const card = document.createElement('article');
+        card.className = [
+            'student-card',
+            viewMode === 'list' ? 'list-item' : '',
+            selected,
+            student.locked ? 'locked' : '',
+            statusBadge(student) === 'bad' ? 'warning' : ''
+        ].filter(Boolean).join(' ');
+
+        card.innerHTML = `
+            <div class="student-head">
+                <div>
+                    <h3>${student.student_id}</h3>
+                    <p>${student.name} • ${student.current_file || 'No file yet'} • ${student.language || 'python'}</p>
+                </div>
+                <div>${createBadge(student.online_status === 'online' ? 'online' : 'offline', statusBadge(student))}</div>
+            </div>
+            <div class="badge-row">
+                ${createBadge(`Warnings ${student.warning_count || 0}`, (student.warning_count || 0) ? 'bad' : '')}
+                ${createBadge(student.verified ? 'Verified ✓' : 'Pending Verification', student.verified ? 'good' : 'warn')}
+                ${createBadge(student.locked ? '🔒 Locked' : 'Unlocked', student.locked ? 'warn' : 'good')}
+            </div>
+            <div class="preview">${(student.code || '// No code yet').replace(/</g, '&lt;')}</div>
+            <div class="actions">
+                <button type="button" data-action="inspect" data-student="${student.student_id}">🔍 Inspect</button>
+                <button type="button" class="${student.verified ? '' : 'btn-primary'}" 
+                        data-action="verify" data-student="${student.student_id}"
+                        ${student.verified ? 'disabled title="Already verified"' : ''}>
+                    ${student.verified ? '✓ Verified' : '✓ Verify'}
+                </button>
+                <button type="button" class="${student.locked ? 'btn-warn' : 'btn-danger'}"
+                        data-action="${student.locked ? 'unlock' : 'lock'}" data-student="${student.student_id}">
+                    ${student.locked ? '🔓 Unlock' : '🔒 Lock'}
+                </button>
+            </div>
+        `;
+
+        card.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            selectStudent(student.student_id);
+        });
+        return card;
+    }
+
+    function setViewMode(mode) {
+        viewMode = mode;
+        dom.boxViewBtn.classList.toggle('active', mode === 'box');
+        dom.listViewBtn.classList.toggle('active', mode === 'list');
+        renderGrid();
+    }
+
+    function renderGrid() {
+        const allStudents = [...students.values()].sort((a, b) => a.student_id.localeCompare(b.student_id));
+        const verifiedStudents  = allStudents.filter(s => s.verified);
+        const pendingStudents   = allStudents.filter(s => !s.verified);
+
+        dom.studentGrid.classList.toggle('list-view', viewMode === 'list');
+        dom.studentGrid.innerHTML = '';
+
+        if (!allStudents.length) {
+            const empty = document.createElement('div');
+            empty.className = 'student-card';
+            empty.innerHTML = '<div class="preview">No student sessions have connected yet. Log in as a student in another browser or device to see live updates here.</div>';
+            dom.studentGrid.appendChild(empty);
+            dom.totalCount.textContent = '0';
+            dom.activeCount.textContent = '0';
+            dom.warningCount.textContent = '0';
+            dom.verifiedCount.textContent = '0';
+            return;
+        }
+
+        let active = 0, warnings = 0, verifiedCount = 0;
+        allStudents.forEach(s => {
+            if (s.online_status === 'online') active++;
+            if ((s.warning_count || 0) > 0 || !['active', 'idle'].includes(s.status)) warnings++;
+            if (s.verified) verifiedCount++;
+        });
+
+        if (verifiedStudents.length) {
+            dom.studentGrid.appendChild(renderSectionHeader('✅ Verified Students'));
+            verifiedStudents.forEach(s => dom.studentGrid.appendChild(renderStudentCard(s)));
+        }
+        if (pendingStudents.length) {
+            dom.studentGrid.appendChild(renderSectionHeader('⏳ Pending Verification'));
+            pendingStudents.forEach(s => dom.studentGrid.appendChild(renderStudentCard(s)));
+        }
+
+        dom.totalCount.textContent    = String(allStudents.length);
+        dom.activeCount.textContent   = String(active);
+        dom.warningCount.textContent  = String(warnings);
+        dom.verifiedCount.textContent = String(verifiedCount);
+    }
+
+    function renderSimilarity(similarities) {
+        dom.similarityList.innerHTML = '';
+        if (!similarities.length) {
+            dom.similarityList.innerHTML = '<div class="similarity-item"><strong>No strong matches yet</strong><span>Similarity entries appear after multiple students have meaningful code.</span></div>';
+            return;
+        }
+        similarities.forEach((pair) => {
+            const item = document.createElement('div');
+            item.className = 'similarity-item';
+            item.innerHTML = `<strong>${pair.students[0]} ↔ ${pair.students[1]}</strong><span>${pair.score}% textual similarity</span>`;
+            dom.similarityList.appendChild(item);
+        });
+    }
+
+    function renderDetail(studentId) {
+        const student = students.get(studentId);
+        selectedStudentId = student ? studentId : null;
+
+        if (!student) {
+            dom.detailTitle.textContent   = 'Select a student';
+            dom.detailSummary.textContent = 'The full code view, history, and teacher actions will appear here.';
+            dom.detailMetaGrid.innerHTML  = '';
+            dom.detailVersions.innerHTML  = '';
+            dom.detailCode.textContent    = '// No student selected yet.';
+            dom.lockBtn.textContent       = '🔒 Lock';
+            dom.lockBtn.className         = 'btn-danger';
+            dom.verifyBtn.textContent     = '✓ Verify';
+            dom.verifyBtn.disabled        = false;
+            return;
+        }
+
+        dom.detailTitle.textContent   = `Student ${student.student_id}`;
+        dom.detailSummary.textContent = `${student.name} • ${student.current_file || 'No file'} • last active ${formatTimestamp(student.last_active)}`;
+        dom.detailCode.textContent    = student.code || '// No code yet.';
+
+        dom.verifyBtn.textContent = student.verified ? '✓ Already Verified' : '✓ Verify';
+        dom.verifyBtn.disabled    = student.verified;
+
+        dom.lockBtn.textContent = student.locked ? '🔓 Unlock' : '🔒 Lock';
+        dom.lockBtn.className   = student.locked ? 'btn-warn' : 'btn-danger';
+
+        const meta = [
+            ['Status', student.online_status === 'online' ? '🟢 Online' : '🔴 Offline'],
+            ['Activity', student.status],
+            ['Language', student.language || 'python'],
+            ['Warnings', student.warning_count || 0],
+            ['Tab switches', student.tab_switches || 0],
+            ['Verified', student.verified ? `Yes ✓ — ${formatTimestamp(student.verified_at)}` : '⏳ Pending'],
+            ['Locked', student.locked ? '🔒 Yes' : '✓ No']
+        ];
+
+        dom.detailMetaGrid.innerHTML = meta.map(([label, value]) => `
+            <div class="meta-item">
+                <strong>${label}</strong>
+                <span>${value}</span>
+            </div>
+        `).join('');
+
+        const versions = student.versions || [];
+        dom.detailVersions.innerHTML = versions.length
+            ? [...versions].reverse().map(v => `
+                <div class="version-item">
+                    <strong>v${v.version} • ${v.filename}</strong>
+                    <span>${v.reason} • ${formatTimestamp(v.saved_at)}</span>
+                </div>
+            `).join('')
+            : '<div class="version-item"><strong>No snapshots yet</strong><span>Autosaves and verified saves will appear here.</span></div>';
+    }
+
+    // ─────────────────────────────────────────────
+    // Socket state sync
+    // ─────────────────────────────────────────────
+    function applyTeacherState(payload) {
+        const incoming = payload.students || {};
+
+        const newLocks = [];
+        Object.values(incoming).forEach((newS) => {
+            const oldS = students.get(newS.student_id);
+            if (oldS && !oldS.locked && newS.locked) newLocks.push(newS);
+        });
+
+        const prevVerified = new Map();
+        students.forEach((s, id) => { if (s.verified) prevVerified.set(id, s); });
+
+        students.clear();
+        Object.values(incoming).forEach(s => {
+            const prev = prevVerified.get(s.student_id);
+            if (prev && !s.verified) {
+                s.verified    = true;
+                s.verified_at = prev.verified_at;
+                s.verified_by = prev.verified_by;
+            }
+            students.set(s.student_id, s);
+        });
+        dom.feedStatus.textContent = `Updated ${formatTimestamp(payload.generated_at)}`;
+        renderAlerts(payload.alerts || []);
+        renderRoster();
+        renderGrid();
+        renderSimilarity(payload.similarities || []);
+
+        if (selectedStudentId && students.has(selectedStudentId)) {
+            renderDetail(selectedStudentId);
+        } else if (!selectedStudentId && students.size) {
+            const first = [...students.values()].find(s => s.verified) || [...students.values()][0];
+            renderDetail(first.student_id);
+        } else {
+            renderDetail(null);
+        }
+
+        newLocks.forEach(s => { addNotification(s); showToast(s); });
+    }
+
+    // ─────────────────────────────────────────────
+    // INSPECT MODAL
+    // ─────────────────────────────────────────────
+    async function inspectStudent(studentId) {
+        const student = students.get(studentId);
+        if (!student) { showToastMessage('Error', 'Student not found', 'bad'); return; }
+
+        currentInspectStudentId = studentId;
+
+        dom.inspectModalTitle.textContent      = `🔍 Inspecting: ${student.student_id} — ${student.name}`;
+        dom.inspectCodeFilename.textContent    = student.current_file || 'main.py';
+        dom.inspectCodeLanguage.textContent    = (student.language || 'python').toUpperCase();
+        dom.inspectCodeLength.textContent      = '…';
+        dom.inspectModalOverlay.classList.add('active');
+
+        dom.inspectCodeContainer.innerHTML = `
+            <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;color:#6b7280;padding:40px;">
+                <div style="width:36px;height:36px;border:3px solid rgba(59,130,246,0.2);border-top-color:#3b82f6;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+                <span style="font-family:Consolas,monospace;font-size:13px;">Loading code for ${student.student_id}…</span>
+            </div>`;
+
+        populateInspectInfo(student);
+        updateInspectButtons(student);
+
+        let code = student.code || '';
+
+        try {
+            const response = await fetch(`/api/student/${studentId}/code`);
+            if (response.ok) {
+                const data = await response.json();
+                code = data.current_code ?? data.code ?? data.content ?? student.code ?? '';
+            }
+        } catch (err) {
+            console.warn(`[inspect] API fetch failed, using cached code:`, err.message);
+        }
+
+        renderCodeIntoContainer(code);
+
+        if (code && code.trim()) {
+            dom.inspectCodeLength.textContent = `${code.length} chars · ${code.split('\n').length} lines`;
+        } else {
+            dom.inspectCodeLength.textContent = '0 chars';
+        }
+    }
+
+    function populateInspectInfo(student) {
+        const statusColor = student.online_status === 'online' ? 'var(--good)' : 'var(--bad)';
+        const warnColor   = (student.warning_count || 0) > 0 ? 'var(--bad)' : 'var(--good)';
+        const verifyColor = student.verified ? 'var(--good)' : 'var(--warn)';
+        const lockColor   = student.locked   ? 'var(--bad)'  : 'var(--good)';
+
+        dom.inspectInfoGrid.innerHTML = `
+            <div class="inspect-info-item">
+                <strong>Student ID</strong>
+                <span>${student.student_id}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Full Name</strong>
+                <span>${student.name}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Language</strong>
+                <span>${(student.language || 'python').toUpperCase()}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Status</strong>
+                <span style="color:${statusColor}">${student.online_status === 'online' ? '🟢 Online' : '🔴 Offline'}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Warnings</strong>
+                <span style="color:${warnColor}">${student.warning_count || 0}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Verification</strong>
+                <span style="color:${verifyColor}">${student.verified ? '✓ Verified' : '⏳ Pending Verification'}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Submission Lock</strong>
+                <span style="color:${lockColor}">${student.locked ? '🔒 Locked' : '✓ Unlocked'}</span>
+            </div>
+            <div class="inspect-info-item">
+                <strong>Last Active</strong>
+                <span>${formatTimestamp(student.last_active)}</span>
+            </div>
+            ${student.verified ? `
+            <div class="inspect-info-item">
+                <strong>Verified At</strong>
+                <span>${formatTimestamp(student.verified_at)}</span>
+            </div>` : ''}
+        `;
+    }
+
+    function updateInspectButtons(student) {
+        if (student.verified) {
+            dom.inspectVerifyBtn.textContent = '✓ Already Verified';
+            dom.inspectVerifyBtn.disabled    = true;
+            dom.inspectVerifyBtn.className   = '';
+        } else {
+            dom.inspectVerifyBtn.textContent = '✓ Verify Submission';
+            dom.inspectVerifyBtn.disabled    = false;
+            dom.inspectVerifyBtn.className   = 'btn-primary';
+        }
+
+        if (student.locked) {
+            dom.inspectLockBtn.textContent = '🔓 Unlock Student';
+            dom.inspectLockBtn.className   = 'btn-warn';
+        } else {
+            dom.inspectLockBtn.textContent = '🔒 Lock Student';
+            dom.inspectLockBtn.className   = 'btn-danger';
+        }
+    }
+
+    function closeInspectModal() {
+        dom.inspectModalOverlay.classList.remove('active');
+        currentInspectStudentId = null;
+    }
+
+    // ─────────────────────────────────────────────
+    // Teacher actions
+    // ─────────────────────────────────────────────
+    function sendTeacherAction(studentId, action) {
+        if (!studentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
+
+        const teacherName = '{{ teacher_name }}';
+        console.log(`Teacher action: ${action} → ${studentId}`);
+
+        socket.emit('teacher_action', { student_id: studentId, action, teacher_name: teacherName });
+
+        const student = students.get(studentId);
+        if (student) {
+            if (action === 'verify') {
+                student.verified    = true;
+                student.verified_at = new Date().toISOString();
+                showToastMessage('Verified', `${studentId} marked as verified ✓`, 'good');
+            } else if (action === 'lock') {
+                student.locked = true;
+                showToastMessage('Locked', `${studentId} submission locked 🔒`, 'good');
+            } else if (action === 'unlock') {
+                student.locked = false;
+                showToastMessage('Unlocked', `${studentId} submission unlocked 🔓`, 'good');
+            }
+
+            renderGrid();
+            if (selectedStudentId === studentId) renderDetail(studentId);
+
+            if (currentInspectStudentId === studentId) {
+                populateInspectInfo(student);
+                updateInspectButtons(student);
+            }
+        }
+    }
+
+    // ─────────────────────────────────────────────
+    // Classroom management
+    // ─────────────────────────────────────────────
+    async function loadClassrooms() {
+        try {
+            const res = await fetch('/api/classrooms');
+            const data = await res.json();
+            classrooms = data.classrooms || [];
+
+            dom.classroomSelect.innerHTML = '';
+            classrooms.forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c.id;
+                opt.textContent = `${c.name} (${c.code})`;
+                dom.classroomSelect.appendChild(opt);
+            });
+
+            // Auto select teacher's classroom
+            const teacherClassroomCode = "{{ classroom_code }}";
+            const teacherClassroom = classrooms.find(c => c.code === teacherClassroomCode);
+            if (teacherClassroom) {
+                selectedClassroomId = teacherClassroom.id;
+                dom.classroomSelect.value = selectedClassroomId;
+            }
+        } catch (err) { console.error('Failed to load classrooms:', err); }
+    }
+
+
+    // ─────────────────────────────────────────────
+    // Notifications
+    // ─────────────────────────────────────────────
+    function addNotification(student) {
+        notifications.unshift({ id: Date.now() + Math.random(), studentId: student.student_id, studentName: student.name, message: 'Submission locked due to excessive warnings.', time: new Date() });
+        updateNotificationUI();
+    }
+
+    function updateNotificationUI() {
+        const count = notifications.length;
+        dom.notificationBadge.textContent  = count > 9 ? '9+' : count;
+        dom.notificationBadge.style.display = count ? 'flex' : 'none';
+
+        dom.notificationList.innerHTML = '';
+        if (!count) { dom.notificationList.innerHTML = '<div class="empty-notifs">No new notifications</div>'; return; }
+
+        notifications.forEach(n => {
+            const item = document.createElement('div');
+            item.className = 'notification-item';
+            item.innerHTML = `
+                <div class="notification-icon">
+                    <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                </div>
+                <div class="notification-content">
+                    <strong>Student ${n.studentId} Locked</strong>
+                    <p>${n.studentName} — ${n.message}</p>
+                    <span class="notification-time">${n.time.toLocaleTimeString()}</span>
+                </div>
+            `;
+            dom.notificationList.appendChild(item);
+        });
+    }
+
+    function showToast(student) {
+        const toast = document.createElement('div');
+        toast.className = 'toast';
+        toast.innerHTML = `
+            <div class="toast-icon">
+                <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+            </div>
+            <div class="toast-message">
+                <strong>Student ${student.student_id} Locked</strong>
+                <span>${student.name} requires attention.</span>
+            </div>
+        `;
+        dom.toastContainer.appendChild(toast);
+        setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(100%)'; setTimeout(() => toast.remove(), 300); }, 5000);
+    }
+
+    function showToastMessage(title, message, type = 'good') {
+        const borderColor = type === 'good' ? 'var(--good)' : type === 'warn' ? 'var(--warn)' : 'var(--bad)';
+        const iconColor   = type === 'good' ? '#10b981' : type === 'warn' ? '#f59e0b' : '#ef4444';
+        const toast = document.createElement('div');
+        toast.className = 'toast';
+        toast.style.borderLeftColor = borderColor;
+        toast.innerHTML = `
+            <div class="toast-icon" style="background:rgba(0,0,0,0.05)">
+                <svg viewBox="0 0 24 24" style="fill:${iconColor}"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+            </div>
+            <div class="toast-message">
+                <strong>${title}</strong>
+                <span>${message}</span>
+            </div>
+        `;
+        dom.toastContainer.appendChild(toast);
+        setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translateX(100%)'; setTimeout(() => toast.remove(), 300); }, 4000);
+    }
+
+    // ─────────────────────────────────────────────
+    // Event wiring
+    // ─────────────────────────────────────────────
+    dom.studentGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+
+        const studentId = btn.getAttribute('data-student');
+        const action    = btn.getAttribute('data-action');
+
+        if (action === 'inspect') { inspectStudent(studentId); return; }
+        sendTeacherAction(studentId, action);
+    });
+
+    dom.inspectBtn.addEventListener('click', () => {
+        if (selectedStudentId) inspectStudent(selectedStudentId);
+        else showToastMessage('Error', 'No student selected', 'bad');
+    });
+
+    dom.verifyBtn.addEventListener('click', () => {
+        if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
+        const student = students.get(selectedStudentId);
+        if (student && student.verified) { showToastMessage('Info', 'Student is already verified', 'warn'); return; }
+        sendTeacherAction(selectedStudentId, 'verify');
+    });
+
+    dom.lockBtn.addEventListener('click', () => {
+        if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
+        const student = students.get(selectedStudentId);
+        sendTeacherAction(selectedStudentId, student && student.locked ? 'unlock' : 'lock');
+    });
+
+    dom.resetBtn.addEventListener('click', async () => {
+        if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
+        if (!confirm(`Reset session for student ${selectedStudentId}?`)) return;
+        try {
+            const res    = await fetch(`/api/student/${selectedStudentId}/reset`, { method: 'POST' });
+            const result = await res.json();
+            showToastMessage('Result', result.message || 'Session reset', 'good');
+            renderDetail(null);
+        } catch { showToastMessage('Error', 'Failed to reset student', 'bad'); }
+    });
+
+    dom.deleteBtn.addEventListener('click', async () => {
+        if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
+        if (!confirm(`DELETE student ${selectedStudentId}?`)) return;
+        try {
+            const res    = await fetch(`/api/student/${selectedStudentId}/delete`, { method: 'POST' });
+            const result = await res.json();
+            showToastMessage('Result', result.message || 'Student deleted', 'good');
+            renderDetail(null);
+        } catch { showToastMessage('Error', 'Failed to delete student', 'bad'); }
+    });
+
+    dom.clearAllBtn.addEventListener('click', async () => {
+        // First confirmation
+        if (!confirm('⚠️ WARNING: This will clear ALL student sessions!\n\nThis means:\n- All students will be logged out\n- All warnings will be reset\n- All verified status will be cleared\n\nAre you sure you want to continue?')) return;
+        
+        // Second confirmation - must type CONFIRM
+        const userInput = prompt('This action cannot be undone!\n\nType "CONFIRM" to proceed:');
+        if (userInput !== 'CONFIRM') {
+            alert('Action cancelled. You must type CONFIRM exactly.');
+            return;
+        }
+        
+        try {
+            const res = await fetch('/api/clear-all', { method: 'POST' });
+            const result = await res.json();
+            showToastMessage('Result', result.message || 'All sessions cleared', 'good');
+            renderDetail(null);
+        } catch { 
+            showToastMessage('Error', 'Failed to clear sessions', 'bad'); 
+        }
+    });
+
+    dom.boxViewBtn.addEventListener('click', () => setViewMode('box'));
+    dom.listViewBtn.addEventListener('click', () => setViewMode('list'));
+
+    dom.inspectModalClose.addEventListener('click', closeInspectModal);
+    dom.inspectModalOverlay.addEventListener('click', (e) => { if (e.target === dom.inspectModalOverlay) closeInspectModal(); });
+
+    dom.inspectVerifyBtn.addEventListener('click', () => {
+        if (!currentInspectStudentId) return;
+        const student = students.get(currentInspectStudentId);
+        if (student && student.verified) { showToastMessage('Info', 'Already verified', 'warn'); return; }
+        sendTeacherAction(currentInspectStudentId, 'verify');
+    });
+
+    dom.inspectLockBtn.addEventListener('click', () => {
+        if (!currentInspectStudentId) return;
+        const student = students.get(currentInspectStudentId);
+        sendTeacherAction(currentInspectStudentId, student && student.locked ? 'unlock' : 'lock');
+    });
+
+    dom.inspectRefreshBtn.addEventListener('click', () => {
+        if (currentInspectStudentId) {
+            inspectStudent(currentInspectStudentId);
+            showToastMessage('Refreshed', 'Code view refreshed', 'good');
+        }
+    });
+
+    // Run student code from inspect modal
+    document.getElementById('inspect-run-btn').addEventListener('click', async () => {
+        const student = students.get(currentInspectStudentId);
+        if (!student || !student.code) {
+            showToastMessage('Error', 'No code to run', 'bad');
+            return;
+        }
+
+        const btn = document.getElementById('inspect-run-btn');
+        const outputBox = document.getElementById('inspect-run-output');
+        
+        btn.disabled = true;
+        btn.textContent = '⏳ Running...';
+        outputBox.style.display = 'block';
+        outputBox.textContent = 'Executing...';
+
+        try {
+            const res = await fetch('/api/teacher/run_student_code', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    student_id: currentInspectStudentId,
+                    language: student.language || 'python',
+                    code: student.code
+                })
+            });
+            const data = await res.json();
+            
+            let output = '';
+            if (data.output) output += `✅ OUTPUT\n${data.output}\n`;
+            if (data.error) output += `❌ ERROR\n${data.error}\n`;
+            if (!data.output && !data.error) output = `ℹ️ No output (exit code ${data.return_code})`;
+            
+            outputBox.textContent = output;
+        } catch (err) {
+            outputBox.textContent = `🚫 Failed: ${err}`;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '▶ Run Code';
+        }
+    });
+
+    dom.notificationBell.addEventListener('click', (e) => { e.stopPropagation(); dom.notificationDropdown.classList.toggle('active'); });
+    dom.clearNotifsBtn.addEventListener('click',   (e) => { e.stopPropagation(); notifications = []; updateNotificationUI(); });
+    document.addEventListener('click', () => dom.notificationDropdown.classList.remove('active'));
+
+    // ─────────────────────────────────────────────
+    // NEW: Exam Mode Toggle
+    // ─────────────────────────────────────────────
+    dom.examModeBtn.addEventListener('click', () => {
+        dom.examModeModal.classList.add('active');
+        dom.examModeEnable.checked = examModeActive;
+    });
+
+    dom.examModalClose.addEventListener('click', () => dom.examModeModal.classList.remove('active'));
+    dom.examModalCancel.addEventListener('click', () => dom.examModeModal.classList.remove('active'));
+
+    dom.examModalConfirm.addEventListener('click', async () => {
+        const enable = dom.examModeEnable.checked;
+        const lockReg = dom.examLockRegistration.checked;
+        
+        try {
+            const res = await fetch('/api/exam-mode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ enable, lock_registration: lockReg })
+            });
+            const data = await res.json();
+            if (data.success) {
+                examModeActive = enable;
+                dom.examModeBtn.textContent = `🔒 Exam Mode: ${enable ? 'ON' : 'OFF'}`;
+                dom.examModeBtn.className = enable ? 'btn-danger' : 'btn-warn';
+                showToastMessage('Exam Mode', enable ? 'Exam mode enabled' : 'Exam mode disabled', enable ? 'good' : 'warn');
+                dom.examModeModal.classList.remove('active');
+            } else {
+                showToastMessage('Error', data.error, 'bad');
+            }
+        } catch {
+            showToastMessage('Error', 'Failed to update exam mode', 'bad');
+        }
+    });
+
+   
+    // ─────────────────────────────────────────────
+    // NEW: Admin Menu
+    // ─────────────────────────────────────────────
+    dom.adminMenuBtn.addEventListener('click', () => dom.adminModal.classList.add('active'));
+    dom.adminModalClose.addEventListener('click', () => dom.adminModal.classList.remove('active'));
+    dom.adminModalCancel.addEventListener('click', () => dom.adminModal.classList.remove('active'));
+
+    dom.adminManageTeachersBtn.addEventListener('click', async () => {
+        dom.adminModal.classList.remove('active');
+        dom.manageTeachersModal.classList.add('active');
+        await loadTeachersList();
+    });
+
+    dom.manageTeachersModalClose.addEventListener('click', () => dom.manageTeachersModal.classList.remove('active'));
+    dom.manageTeachersModalCancel.addEventListener('click', () => dom.manageTeachersModal.classList.remove('active'));
+
+    dom.addTeacherBtn.addEventListener('click', () => {
+        dom.manageTeachersModal.classList.remove('active');
+        dom.addTeacherModal.classList.add('active');
+    });
+
+    dom.addTeacherModalClose.addEventListener('click', () => {
+        dom.addTeacherModal.classList.remove('active');
+        dom.manageTeachersModal.classList.add('active');
+    });
+    dom.addTeacherModalCancel.addEventListener('click', () => {
+        dom.addTeacherModal.classList.remove('active');
+        dom.manageTeachersModal.classList.add('active');
+    });
+
+    dom.addTeacherModalConfirm.addEventListener('click', async () => {
+        const username = dom.newTeacherUsername.value.trim();
+        const password = dom.newTeacherPassword.value.trim();
+        const displayName = dom.newTeacherDisplayName.value.trim();
+        const is_admin = dom.newTeacherIsAdmin.checked;
+        
+        if (!username || !password || !displayName) {
+            showToastMessage('Error', 'All fields required', 'bad');
+            return;
+        }
+        
+        dom.addTeacherModalConfirm.disabled = true;
+        dom.addTeacherModalConfirm.textContent = 'Creating...';
+        
+        try {
+            const res = await fetch('/api/teachers', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ username, password, display_name: displayName, is_admin })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToastMessage('Success', `Teacher "${username}" created`, 'good');
+                dom.addTeacherModal.classList.remove('active');
+                dom.manageTeachersModal.classList.add('active');
+                await loadTeachersList();
+                dom.newTeacherUsername.value = '';
+                dom.newTeacherPassword.value = '';
+                dom.newTeacherDisplayName.value = '';
+                dom.newTeacherIsAdmin.checked = false;
+            } else {
+                showToastMessage('Error', data.error, 'bad');
+            }
+        } catch {
+            showToastMessage('Error', 'Failed to create teacher', 'bad');
+        } finally {
+            dom.addTeacherModalConfirm.disabled = false;
+            dom.addTeacherModalConfirm.textContent = 'Create Teacher';
+        }
+    });
+
+    async function loadTeachersList() {
+        dom.teachersList.innerHTML = '<p style="color:var(--muted);text-align:center;">Loading...</p>';
+        try {
+            const res = await fetch('/api/teachers');
+            const data = await res.json();
+            const teachers = data.teachers || [];
+            
+            if (!teachers.length) {
+                dom.teachersList.innerHTML = '<p style="color:var(--muted);text-align:center;">No teachers found</p>';
+                return;
+            }
+            
+            dom.teachersList.innerHTML = teachers.map(t => `
+                <div style="padding:12px;border-radius:12px;background:rgba(243,244,246,0.95);border:1.5px solid rgba(156,163,175,0.3);display:flex;justify-content:space-between;align-items:center;">
+                    <div>
+                        <strong style="font-size:0.9rem;">${t.username}</strong>
+                        <span style="display:block;font-size:0.75rem;color:var(--muted);">${t.display_name} ${t.is_admin ? '• <span style="color:#1e40af;">Admin</span>' : ''}</span>
+                    </div>
+                    ${t.username !== 'teacher' ? `
+                    <button data-teacher-id="${t.id}" class="delete-teacher-btn" style="padding:8px 14px;border-radius:999px;border:1.5px solid rgba(239,68,68,0.5);background:linear-gradient(135deg,rgba(239,68,68,0.15),rgba(249,115,22,0.1));color:#991b1b;font-size:0.75rem;font-weight:700;cursor:pointer;">Delete</button>
+                    ` : '<span style="font-size:0.75rem;color:var(--muted);">Default</span>'}
+                </div>
+            `).join('');
+            
+            document.querySelectorAll('.delete-teacher-btn').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    const teacherId = e.target.getAttribute('data-teacher-id');
+                    if (confirm('Delete this teacher?')) {
+                        try {
+                            const res = await fetch(`/api/teachers/${teacherId}`, { method: 'DELETE', credentials: 'same-origin' });
+                            const data = await res.json();
+                            if (data.success) {
+                                showToastMessage('Success', 'Teacher deleted', 'good');
+                                await loadTeachersList();
+                            } else {
+                                showToastMessage('Error', data.error, 'bad');
+                            }
+                        } catch {
+                            showToastMessage('Error', 'Delete failed', 'bad');
+                        }
+                    }
+                });
+            });
+        } catch {
+            dom.teachersList.innerHTML = '<p style="color:var(--muted);text-align:center;">Failed to load</p>';
+        }
+    }
+
+    dom.adminViewAllClassroomsBtn.addEventListener('click', () => {
+        dom.adminModal.classList.remove('active');
+        dom.classroomSelect.value = '';
+        selectedClassroomId = '';
+        socket.emit('register_teacher');
+        showToastMessage('Info', 'Showing all classrooms', 'good');
+    });
+
+    // ─────────────────────────────────────────────
+    // Socket events
+    // ─────────────────────────────────────────────
+    socket.on('connect', () => {
+        setChip(dom.liveChip, '🟢 Live — connected', 'good');
+        dom.feedStatus.textContent = 'Connected to local server';
+        socket.emit('register_teacher');
+    });
+
+    socket.on('disconnect', () => {
+        setChip(dom.liveChip, '🔴 Disconnected', 'bad');
+        dom.feedStatus.textContent = 'Disconnected from server';
+    });
+
+    socket.on('teacher_state', applyTeacherState);
+
+    // ─────────────────────────────────────────────
+    // Init
+    // ─────────────────────────────────────────────
+    loadClassrooms();
+</script>
+</body>
+</html>

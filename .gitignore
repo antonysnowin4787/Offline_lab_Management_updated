@@ -1,0 +1,22 @@
+# Secrets — never commit
+.env
+.env.*
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# JS libraries (restore with: cd static/lib && npm install)
+static/lib/node_modules/
+
+# Student run data / logs
+lab_submissions/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

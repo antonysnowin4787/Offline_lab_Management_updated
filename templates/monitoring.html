@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Monitoring | Teacher Dashboard</title>
+    <style>
+        :root {
+            --bg: #ffffff;
+            --panel: rgba(255, 255, 255, 0.95);
+            --line: rgba(209, 213, 219, 0.6);
+            --text: #1f2937;
+            --muted: #6b7280;
+            --good: #10b981;
+            --warm: #f59e0b;
+            --bad: #ef4444;
+            --accent: #3b82f6;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(180deg, #ffffff 0%, #f3f4f6 100%);
+            color: var(--text);
+            padding: 24px;
+        }
+
+        .shell {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            gap: 18px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 4px;
+        }
+
+        .header h1 { margin: 0; font-size: 2rem; }
+
+        .header-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+        .back-btn {
+            padding: 10px 18px; border-radius: 12px;
+            border: 1.5px solid rgba(107, 114, 128, 0.3);
+            background: rgba(243, 244, 246, 0.9);
+            color: #374151; font-size: 0.9rem; font-weight: 600;
+            cursor: pointer; text-decoration: none;
+        }
+        .back-btn:hover { background: rgba(229, 231, 235, 1); }
+
+        .refresh-btn {
+            padding: 10px 18px; border-radius: 12px;
+            border: 1.5px solid rgba(59, 130, 246, 0.3);
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(139, 92, 246, 0.1));
+            color: #1e40af; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+        }
+        .refresh-btn:hover { background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(139, 92, 246, 0.2)); }
+        .refresh-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+        /* Status bar */
+        .status-bar {
+            padding: 12px 18px; border-radius: 12px;
+            font-size: 0.85rem; font-weight: 500;
+            display: flex; align-items: center; gap: 10px;
+        }
+        .status-bar.loading { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+        .status-bar.success { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
+        .status-bar.error   { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+        .status-bar.auth    { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; }
+
+        .status-bar a { color: inherit; font-weight: 700; }
+
+        /* Spinner */
+        .spin {
+            width: 14px; height: 14px; border: 2px solid currentColor;
+            border-top-color: transparent; border-radius: 50%;
+            animation: spin 0.7s linear infinite; flex-shrink: 0;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Cards */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 2px solid rgba(139, 92, 246, 0.15);
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 24px 60px rgba(139, 92, 246, 0.08);
+        }
+
+        .card h3 { margin: 0 0 14px; font-size: 1.1rem; color: #4b5563; }
+
+        .stat-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 0; border-bottom: 1px solid var(--line);
+        }
+        .stat-row:last-child { border-bottom: none; }
+
+        .stat-label { color: var(--muted); font-size: 0.9rem; }
+        .stat-value { font-weight: 700; font-size: 1.1rem; }
+        .stat-value.good { color: var(--good); }
+        .stat-value.warm { color: var(--warm); }
+        .stat-value.bad  { color: var(--bad); }
+
+        .progress-bar {
+            height: 8px; background: rgba(209, 213, 219, 0.4);
+            border-radius: 4px; overflow: hidden; margin-top: 8px;
+        }
+        .progress-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
+        .progress-fill.good { background: linear-gradient(90deg, #10b981, #34d399); }
+        .progress-fill.warm { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+        .progress-fill.bad  { background: linear-gradient(90deg, #ef4444, #f87171); }
+
+        .activity-list { max-height: 400px; overflow-y: auto; }
+
+        .activity-item {
+            padding: 12px; border-radius: 12px;
+            background: rgba(243, 244, 246, 0.8);
+            margin-bottom: 8px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .activity-item.locked  { border-left: 3px solid var(--bad); }
+        .activity-item.warming { border-left: 3px solid var(--warm); }
+        .activity-item.active  { border-left: 3px solid var(--good); }
+
+        .badge {
+            padding: 4px 10px; border-radius: 999px;
+            font-size: 0.75rem; font-weight: 600;
+        }
+        .badge.good { background: rgba(16, 185, 129, 0.15); color: #047857; }
+        .badge.warm { background: rgba(245, 158, 11, 0.15); color: #b45309; }
+        .badge.bad  { background: rgba(239, 68, 68, 0.15);  color: #991b1b; }
+
+        .live-dot {
+            display: inline-block; width: 8px; height: 8px;
+            background: var(--good); border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+        .last-updated {
+            text-align: center; color: var(--muted);
+            font-size: 0.85rem; margin-top: 4px;
+        }
+
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<div class="shell">
+
+    <div class="header">
+        <h1>📊 System Monitoring</h1>
+        <div class="header-actions">
+            <a class="back-btn" href="/teacher">← Dashboard</a>
+            <button class="refresh-btn" id="refresh-btn" onclick="loadStats()">🔄 Refresh</button>
+        </div>
+    </div>
+
+    <!-- Dynamic status bar -->
+    <div class="status-bar loading" id="status-bar">
+        <div class="spin" id="status-spin"></div>
+        <span id="status-msg">Connecting to server…</span>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h3>🗄️ Database</h3>
+            <div class="stat-row"><span class="stat-label">PostgreSQL Version</span><span class="stat-value" id="db-version">—</span></div>
+            <div class="stat-row"><span class="stat-label">Database Size</span><span class="stat-value" id="db-size">—</span></div>
+            <div class="stat-row"><span class="stat-label">Total Teachers</span><span class="stat-value" id="db-teachers">—</span></div>
+            <div class="stat-row"><span class="stat-label">Total Classrooms</span><span class="stat-value" id="db-classrooms">—</span></div>
+            <div class="stat-row"><span class="stat-label">Total Students</span><span class="stat-value" id="db-students">—</span></div>
+            <div class="stat-row"><span class="stat-label">Total Versions</span><span class="stat-value" id="db-versions">—</span></div>
+        </div>
+
+        <div class="card">
+            <h3>👨‍🎓 Students</h3>
+            <div class="stat-row"><span class="stat-label">Active (5 min)</span><span class="stat-value good" id="stu-active">—</span></div>
+            <div class="stat-row"><span class="stat-label">Locked</span><span class="stat-value bad" id="stu-locked">—</span></div>
+            <div class="stat-row"><span class="stat-label">Verified</span><span class="stat-value good" id="stu-verified">—</span></div>
+            <div class="stat-row"><span class="stat-label">With warmings</span><span class="stat-value warm" id="stu-warmings">—</span></div>
+        </div>
+
+        <div class="card">
+            <h3>🖥️ System</h3>
+            <div class="stat-row"><span class="stat-label">CPU Usage</span><span class="stat-value" id="sys-cpu">—</span></div>
+            <div class="progress-bar"><div class="progress-fill good" id="cpu-bar" style="width:0%"></div></div>
+            <div class="stat-row" style="margin-top:12px;"><span class="stat-label">Memory Usage</span><span class="stat-value" id="sys-mem">—</span></div>
+            <div class="progress-bar"><div class="progress-fill good" id="mem-bar" style="width:0%"></div></div>
+            <div class="stat-row" style="margin-top:12px;"><span class="stat-label">Available RAM</span><span class="stat-value" id="sys-ram">—</span></div>
+        </div>
+
+        <div class="card">
+            <h3>🏫 Classrooms</h3>
+            <div id="classroom-dist"><p style="color:var(--muted);text-align:center;">Loading…</p></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>📋 Recent Student Activity <span style="font-weight:400;font-size:0.85rem;color:var(--muted);">(last 30 min)</span></h3>
+        <div class="activity-list" id="activity-list">
+            <p style="color:var(--muted);text-align:center;">Loading…</p>
+        </div>
+    </div>
+
+    <div class="last-updated">
+        <span class="live-dot"></span> Auto-refreshes every 30 s &nbsp;·&nbsp; Last updated: <span id="last-updated">—</span>
+    </div>
+
+</div>
+
+<script>
+// ─── helpers ────────────────────────────────────────────────────────────────
+
+function esc(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function fmt(iso) {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleTimeString(); } catch { return iso; }
+}
+
+function setStatus(type, html) {
+    const bar  = document.getElementById('status-bar');
+    const spin = document.getElementById('status-spin');
+    const msg  = document.getElementById('status-msg');
+    bar.className  = `status-bar ${type}`;
+    spin.style.display = type === 'loading' ? 'block' : 'none';
+    msg.innerHTML  = html;
+}
+
+function setBar(id, pct) {
+    const el = document.getElementById(id);
+    el.style.width = `${pct}%`;
+    el.className   = `progress-fill ${pct > 80 ? 'bad' : pct > 50 ? 'warm' : 'good'}`;
+}
+
+// ─── main fetch ─────────────────────────────────────────────────────────────
+
+async function loadStats() {
+    const btn = document.getElementById('refresh-btn');
+    btn.disabled = true;
+    setStatus('loading', 'Fetching data from server…');
+
+    try {
+        // Both requests with credentials so the Flask session cookie is sent
+        const [statsRes, actRes] = await Promise.all([
+            fetch('/api/monitoring/stats',    { credentials: 'same-origin' }),
+            fetch('/api/monitoring/activity', { credentials: 'same-origin' })
+        ]);
+
+        // ── auth check: Flask redirects to login page (HTML) on 302 ──
+        const statsType = statsRes.headers.get('content-type') || '';
+        const actType   = actRes.headers.get('content-type')   || '';
+
+        if (!statsType.includes('application/json') || !actType.includes('application/json')) {
+            // We landed on the login HTML — session is gone
+            setStatus('auth',
+                '⚠️ Not authenticated as teacher. ' +
+                '<a href="/teacher" target="_self">Go to dashboard</a> ' +
+                'and then reopen this page, or ' +
+                '<a href="/" target="_self">log in again</a>.'
+            );
+            btn.disabled = false;
+            return;
+        }
+
+        if (!statsRes.ok) {
+            const err = await statsRes.json().catch(() => ({}));
+            throw new Error(err.error || `Stats endpoint returned HTTP ${statsRes.status}`);
+        }
+        if (!actRes.ok) {
+            const err = await actRes.json().catch(() => ({}));
+            throw new Error(err.error || `Activity endpoint returned HTTP ${actRes.status}`);
+        }
+
+        const stats    = await statsRes.json();
+        const activity = await actRes.json();
+
+        // ── database ──
+        document.getElementById('db-version').textContent   = stats.database?.postgresql_version || 'N/A';
+        document.getElementById('db-size').textContent      = stats.database?.size               || 'N/A';
+        document.getElementById('db-teachers').textContent  = stats.database?.teachers           ?? '—';
+        document.getElementById('db-classrooms').textContent= stats.database?.classrooms         ?? '—';
+        document.getElementById('db-students').textContent  = stats.database?.students           ?? '—';
+        document.getElementById('db-versions').textContent  = stats.database?.versions           ?? '—';
+
+        // ── students ──
+        document.getElementById('stu-active').textContent   = stats.students?.active        ?? '—';
+        document.getElementById('stu-locked').textContent   = stats.students?.locked        ?? '—';
+        document.getElementById('stu-verified').textContent = stats.students?.verified      ?? '—';
+        document.getElementById('stu-warmings').textContent = stats.students?.with_warmings ?? '—';
+
+        // ── system ──
+        const cpu = stats.system?.cpu_percent        ?? 0;
+        const mem = stats.system?.memory_percent     ?? 0;
+        const ram = stats.system?.memory_available_gb ?? 0;
+
+        document.getElementById('sys-cpu').textContent = `${cpu}%`;
+        document.getElementById('sys-mem').textContent = `${mem}%`;
+        document.getElementById('sys-ram').textContent = `${ram} GB`;
+        setBar('cpu-bar', cpu);
+        setBar('mem-bar', mem);
+
+        // ── classroom distribution ──
+        const dist = stats.classrooms?.distribution || [];
+        document.getElementById('classroom-dist').innerHTML = dist.length
+            ? dist.map(c => `
+                <div class="stat-row">
+                    <span class="stat-label">${esc(c.name)}</span>
+                    <span class="stat-value">${c.students} student${c.students !== 1 ? 's' : ''}</span>
+                </div>`).join('')
+            : '<p style="color:var(--muted);text-align:center;">No classrooms yet</p>';
+
+        // ── activity ──
+        const acts = activity.activity || [];
+        document.getElementById('activity-list').innerHTML = acts.length
+            ? acts.map(a => `
+                <div class="activity-item ${a.locked ? 'locked' : a.warming_count > 0 ? 'warming' : 'active'}">
+                    <div>
+                        <strong>${esc(a.student_id)}</strong> — ${esc(a.name)}
+                        <div style="font-size:.8rem;color:var(--muted);">
+                            ${esc(a.classroom || 'No classroom')} &nbsp;·&nbsp; ${fmt(a.last_active)}
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                        <span class="badge ${a.status === 'active' ? 'good' : 'warm'}">${esc(a.status)}</span>
+                        ${a.locked          ? '<span class="badge bad">🔒 Locked</span>' : ''}
+                        ${a.warming_count > 0 ? `<span class="badge warm">⚠️ ${a.warming_count}</span>` : ''}
+                    </div>
+                </div>`).join('')
+            : '<p style="color:var(--muted);text-align:center;">No activity in the last 30 minutes</p>';
+
+        // ── timestamp + success status ──
+        const ts = stats.system?.timestamp
+            ? new Date(stats.system.timestamp).toLocaleString()
+            : new Date().toLocaleString();
+        document.getElementById('last-updated').textContent = ts;
+
+        setStatus('success', `✅ Data loaded successfully at ${new Date().toLocaleTimeString()}`);
+
+    } catch (err) {
+        console.error('Monitoring error:', err);
+        setStatus('error',
+            `❌ Failed to load data: ${esc(err.message)}. ` +
+            `<a href="javascript:loadStats()">Try again</a>`
+        );
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+// ─── boot ────────────────────────────────────────────────────────────────────
+loadStats();
+setInterval(loadStats, 30000);
+</script>
+</body>
+</html>

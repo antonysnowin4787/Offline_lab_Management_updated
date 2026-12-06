@@ -1,0 +1,1279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Workspace | {{ student_id }}</title>
+    <script src="/static/lib/node_modules/socket.io-client/dist/socket.io.min.js"></script>
+    <script src="https://unpkg.com/monaco-editor@0.45.0/min/vs/loader.js"></script>
+    <style>
+        :root {
+            --bg: #ffffff;
+            --panel: #f3f4f6;
+            --panel-2: #e5e7eb;
+            --line: rgba(209, 213, 219, 0.6);
+            --text: #1f2937;
+            --muted: #6b7280;
+            --good: #10b981;
+            --warn: #f59e0b;
+            --bad: #ef4444;
+            --terminal: #1f2937;
+            --accent: #3b82f6;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            grid-template-rows: auto 1fr auto;
+            background: linear-gradient(180deg, #ffffff 0%, #f9fafb 100%);
+            color: var(--text);
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        /* Keyframe Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideInFromTop {
+            from { transform: translateY(-30px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        @keyframes slideInFromBottom {
+            from { transform: translateY(30px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        @keyframes scaleIn {
+            from { transform: scale(0.98); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .topbar,
+        .statusbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 12px 18px;
+            background: linear-gradient(90deg, rgba(248, 250, 252, 0.95) 0%, rgba(240, 249, 255, 0.9) 100%);
+            border-bottom: 2px solid rgba(59, 130, 246, 0.15);
+            animation: slideInFromTop 0.6s ease-out forwards;
+            opacity: 0;
+        }
+
+        .statusbar {
+            border-top: 1px solid var(--line);
+            border-bottom: 0;
+            color: var(--muted);
+            font-size: 0.86rem;
+            animation: slideInFromBottom 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.4s;
+        }
+
+        .brand h1 {
+            margin: 0;
+            font-size: 1rem;
+            animation: fadeIn 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.6s;
+        }
+
+        .brand p {
+            margin: 3px 0 0;
+            color: var(--muted);
+            font-size: 0.82rem;
+            animation: fadeIn 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.6s;
+        }
+
+        .classroom-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(139, 92, 246, 0.1));
+            border: 1.5px solid rgba(59, 130, 246, 0.3);
+            color: #1e40af;
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin-left: 12px;
+            animation: fadeIn 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.6s;
+        }
+
+        .classroom-badge svg {
+            width: 16px;
+            height: 16px;
+            fill: #3b82f6;
+        }
+
+        .classroom-badge.no-class {
+            background: linear-gradient(135deg, rgba(107, 114, 128, 0.15), rgba(75, 85, 99, 0.1));
+            border-color: rgba(107, 114, 128, 0.3);
+            color: #4b5563;
+        }
+
+        .classroom-badge svg.no-class {
+            fill: #6b7280;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .controls > * {
+            animation: slideInFromTop 0.5s ease-out forwards;
+            opacity: 0;
+        }
+        .controls > *:nth-child(1) { animation-delay: 0.7s; }
+        .controls > *:nth-child(2) { animation-delay: 0.8s; }
+        .controls > *:nth-child(3) { animation-delay: 0.9s; }
+        .controls > *:nth-child(4) { animation-delay: 1.0s; }
+
+        select,
+        button {
+            border-radius: 10px;
+            border: 1.5px solid rgba(59, 130, 246, 0.25);
+            padding: 10px 14px;
+            font-weight: 700;
+            cursor: pointer;
+            background: linear-gradient(135deg, rgba(243, 244, 246, 0.9), rgba(240, 249, 255, 0.8));
+            color: var(--text);
+            transition: all 0.2s ease;
+        }
+        select:hover,
+        button:hover {
+            background: linear-gradient(135deg, rgba(230, 236, 248, 0.9), rgba(224, 242, 254, 0.8));
+            border-color: rgba(59, 130, 246, 0.4);
+        }
+
+        .btn-primary {
+            background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+            color: #ffffff;
+            border: 0;
+            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+        }
+
+        .workspace {
+            min-height: 0;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 340px;
+            gap: 14px;
+            padding: 14px;
+            align-items: stretch;
+            animation: scaleIn 0.7s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.2s;
+        }
+
+        .editor-shell,
+        .side-shell {
+            min-height: 0;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(248, 250, 252, 0.9) 100%);
+            border: 2px solid rgba(59, 130, 246, 0.15);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
+            animation: scaleIn 0.7s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.8s;
+            transition: box-shadow 0.3s ease, border-color 0.3s ease;
+        }
+
+        .editor-shell:hover,
+        .side-shell:hover {
+            border-color: rgba(59, 130, 246, 0.3);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+        }
+
+        .panel-head {
+            padding: 12px 14px;
+            border-bottom: 2px solid rgba(139, 92, 246, 0.15);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            background: linear-gradient(90deg, rgba(243, 244, 246, 0.9) 0%, rgba(245, 245, 244, 0.85) 100%);
+            animation: fadeIn 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 1.0s;
+        }
+
+        .panel-head strong {
+            font-size: 0.92rem;
+        }
+
+        .panel-head span {
+            color: var(--muted);
+            font-size: 0.8rem;
+        }
+
+        .editor-stage {
+            position: relative;
+            height: calc(100vh - 160px);
+            min-height: 420px;
+        }
+
+        #editor-container,
+        #editor-fallback {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #editor-container {
+            z-index: 2;
+            pointer-events: auto;
+        }
+
+        #editor-fallback {
+            z-index: 1;
+            border: 0;
+            outline: none;
+            resize: none;
+            padding: 18px;
+            background: #ffffff;
+            color: #1f2937;
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 15px;
+            line-height: 1.55;
+        }
+
+        .side-shell {
+            display: grid;
+            grid-template-rows: auto auto 1fr auto;
+        }
+
+        .section {
+            padding: 14px;
+            border-bottom: 1px solid var(--line);
+            animation: fadeIn 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 1.0s;
+        }
+
+        .pill-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .pill-row > * {
+            animation: fadeIn 0.5s ease-out forwards;
+            opacity: 0;
+        }
+        .pill-row > *:nth-child(1) { animation-delay: 1.2s; }
+        .pill-row > *:nth-child(2) { animation-delay: 1.3s; }
+        .pill-row > *:nth-child(3) { animation-delay: 1.4s; }
+
+        .pill {
+            padding: 7px 10px;
+            border-radius: 999px;
+            background: rgba(243, 244, 246, 0.9);
+            border: 1px solid rgba(209, 213, 219, 0.5);
+            color: var(--muted);
+            font-size: 0.8rem;
+        }
+
+        .good { color: #065f46; background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(34, 197, 94, 0.1)); border-color: rgba(16, 185, 129, 0.3); }
+        .warn { color: #92400e; background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); border-color: rgba(245, 158, 11, 0.3); }
+        .bad { color: #7f1d1d; background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); border-color: rgba(239, 68, 68, 0.3); }
+
+        #terminal-body {
+            min-height: 220px;
+            height: 100%;
+            overflow: auto;
+            border-radius: 12px;
+            background: #1f2937;
+            padding: 14px;
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 0.86rem;
+            color: #e5e7eb;
+            white-space: pre-wrap;
+            line-height: 1.55;
+            animation: fadeIn 0.7s ease-out forwards;
+            opacity: 0;
+            animation-delay: 1.5s;
+        }
+
+        .history {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 220px;
+            overflow: auto;
+        }
+
+        .history-item {
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: rgba(243, 244, 246, 0.9);
+            border: 1px solid rgba(209, 213, 219, 0.6);
+            animation: fadeIn 0.7s ease-out forwards;
+            opacity: 0;
+            animation-delay: 1.5s;
+        }
+
+        .history-item strong {
+            display: block;
+            font-size: 0.84rem;
+        }
+
+        .history-item span {
+            display: block;
+            margin-top: 4px;
+            color: var(--muted);
+            font-size: 0.78rem;
+        }
+
+        #teacher-badge {
+            animation: fadeIn 0.6s ease-out forwards;
+            opacity: 0;
+            animation-delay: 0.6s;
+        }
+
+        @media (max-width: 980px) {
+            .workspace {
+                grid-template-columns: 1fr;
+            }
+
+            #editor-container,
+            #editor-fallback,
+            .editor-stage {
+                height: 56vh;
+                min-height: 320px;
+            }
+            .topbar,
+            .workspace,
+            .statusbar {
+                animation: fadeIn 0.6s ease-out forwards; /* Simpler animation for smaller screens */
+                animation-delay: 0s !important;
+            }
+            .controls > * {
+                animation: fadeIn 0.5s ease-out forwards;
+                animation-delay: 0.4s !important;
+            }
+            .editor-shell,
+            .side-shell {
+                animation: fadeIn 0.6s ease-out forwards;
+                animation-delay: 0.6s !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <h1>Offline Lab Workspace</h1>
+            <p>
+                Student ID: <strong>{{ student_id }}</strong>
+                <span id="classroom-badge" class="classroom-badge no-class">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M12 3L1 9l11 6 9-4.91V17h2V9M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82z"/>
+                    </svg>
+                    <span id="classroom-text">No Classroom Assigned</span>
+                </span>
+                <span id="teacher-badge" style="display:none;margin-left:10px;background:rgba(139,92,246,0.12);color:#6d28d9;padding:4px 10px;border-radius:999px;font-size:0.75rem;font-weight:600;">
+                    👨‍🏫 <span id="teacher-name-text">Loading...</span>
+                </span>
+            </p>
+        </div>
+        <div id="exam-mode-notice" style="display:none;padding:6px 12px;border-radius:999px;background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.3);color:#b45309;font-size:0.75rem;font-weight:700;">
+    🔒 Exam Mode Active
+</div>
+
+        <div class="controls">
+            <select id="language-select">
+                <option value="python">Python 3</option>
+                <option value="c">C</option>
+                <option value="cpp">C++</option>
+                <option value="java">Java</option>
+            </select>
+            <button id="save-btn" type="button">Save Snapshot</button>
+            <button id="run-btn" class="btn-primary" type="button">Run Code</button>
+            <!-- FIX: Added data-logout attribute to identify logout link -->
+            <a href="/logout" id="logout-link" data-logout="true" style="color: var(--muted); text-decoration: none; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel);">Logout</a>
+        </div>
+    </header>
+
+    <main class="workspace">
+        <section class="editor-shell">
+            <div class="panel-head">
+                <div>
+                    <strong id="file-label">main.py</strong>
+                    <span id="editor-subtitle">Editor ready</span>
+                </div>
+                <div class="pill-row">
+                    <div id="lock-pill" class="pill">Unlocked</div>
+                    <div id="verify-pill" class="pill">Not verified</div>
+                </div>
+            </div>
+            <div class="editor-stage">
+                <div id="editor-container"></div>
+                <textarea id="editor-fallback" spellcheck="false"></textarea>
+            </div>
+        </section>
+
+        <aside class="side-shell">
+            <div class="panel-head">
+                <strong>Session Status</strong>
+                <span id="sync-status">Starting...</span>
+            </div>
+            <section class="section">
+                <div class="pill-row">
+                    <div id="connection-pill" class="pill">Socket disconnected</div>
+                    <div id="activity-pill" class="pill">Idle</div>
+                    <div id="warning-pill" class="pill">Warnings: 0</div>
+                </div>
+            </section>
+            <section class="section">
+                <div class="panel-head" style="padding:0;border:0;background:transparent;">
+                    <strong>Execution Output</strong>
+                    <span>Local host machine</span>
+                </div>
+                <div id="terminal-body">Editor loaded. You can type immediately.</div>
+            </section>
+            <section class="section">
+                <div class="panel-head" style="padding:0 0 10px 0;border:0;background:transparent;">
+                    <strong>Saved Versions</strong>
+                    <span id="history-count">0 snapshots</span>
+                </div>
+                <div id="history-list" class="history"></div>
+            </section>
+        </aside>
+    </main>
+
+    <footer class="statusbar">
+        <span id="status-message">Workspace ready. Fullscreen is optional.</span>
+        <span id="last-save-label">No snapshot yet</span>
+    </footer>
+
+    <script>
+        const studentId = "{{ student_id }}";
+        const initialStudent = {{ student | tojson }};
+        const socket = typeof io === 'function' ? io() : null;
+        const saveIntervalMs = 4000;
+        const idleMs = 15000;
+
+        // ===== FIX: Add flag to track logout intention =====
+        let isLoggingOut = false;
+        let editor = null;
+        let editorReady = false;
+        let isTyping = false;
+        let lastSentCode = initialStudent.code || '';
+        let lastSnapshotCode = '';
+        let typingTimer = null;
+        let idleTimer = null;
+        let warnings = initialStudent.warning_count || 0;
+        let currentState = initialStudent;
+        let fullscreenAttempted = false;
+        let fullscreenRequired = true;
+        let classroomInfo = null;
+        let pendingCodeUpdate = null;
+
+        const dom = {
+            languageSelect: document.getElementById('language-select'),
+            saveBtn: document.getElementById('save-btn'),
+            runBtn: document.getElementById('run-btn'),
+            fileLabel: document.getElementById('file-label'),
+            editorSubtitle: document.getElementById('editor-subtitle'),
+            lockPill: document.getElementById('lock-pill'),
+            verifyPill: document.getElementById('verify-pill'),
+            connectionPill: document.getElementById('connection-pill'),
+            activityPill: document.getElementById('activity-pill'),
+            warningPill: document.getElementById('warning-pill'),
+            syncStatus: document.getElementById('sync-status'),
+            terminalBody: document.getElementById('terminal-body'),
+            historyList: document.getElementById('history-list'),
+            historyCount: document.getElementById('history-count'),
+            statusMessage: document.getElementById('status-message'),
+            lastSaveLabel: document.getElementById('last-save-label'),
+            fallbackEditor: document.getElementById('editor-fallback'),
+            editorContainer: document.getElementById('editor-container'),
+            classroomBadge: document.getElementById('classroom-badge'),
+            classroomText: document.getElementById('classroom-text'),
+            logoutLink: document.getElementById('logout-link')  // FIX: Added logout link reference
+        };
+
+        dom.fallbackEditor.value = initialStudent.code || '';
+        dom.languageSelect.value = initialStudent.language || 'python';
+
+        function setStatus(message) {
+            dom.statusMessage.textContent = message;
+        }
+
+        function formatTimestamp(value) {
+            if (!value) return 'Not yet';
+            const date = new Date(value);
+            return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+        }
+
+        function monacoLanguage(language) {
+            const map = { python: 'python', c: 'c', cpp: 'cpp', java: 'java' };
+            return map[language] || 'plaintext';
+        }
+
+        function fileNameForLanguage(language) {
+            const map = { python: 'main.py', c: 'main.c', cpp: 'main.cpp', java: 'Main.java' };
+            return map[language] || 'main.txt';
+        }
+
+        function setPill(element, text, type) {
+            element.className = `pill${type ? ` ${type}` : ''}`;
+            element.textContent = text;
+        }
+
+        function getCode() {
+            if (editor && editorReady) {
+                try {
+                    return editor.getValue();
+                } catch (e) {
+                    console.warn('Editor getValue failed:', e);
+                    return dom.fallbackEditor.value;
+                }
+            }
+            return dom.fallbackEditor.value;
+        }
+
+        function setCode(value) {
+            if (isTyping) {
+                pendingCodeUpdate = value;
+                return;
+            }
+
+
+            
+                        if (editor && editorReady) {
+                try {
+                    const currentValue = editor.getValue();
+                    if (currentValue !== value) {
+                        editor.setValue(value);
+                    }
+                } catch (e) {
+                    console.warn('Editor setValue failed:', e);
+                    dom.fallbackEditor.value = value;
+                }
+            } else {
+                dom.fallbackEditor.value = value;
+            }
+        }
+
+        function setReadonly(readOnly) {
+            if (editor && editorReady) {
+                try {
+                    editor.updateOptions({ readOnly });
+                } catch (e) {
+                    console.warn('Editor updateOptions failed:', e);
+                }
+            }
+            dom.fallbackEditor.readOnly = readOnly;
+        }
+
+        function focusEditor() {
+            if (editor && editorReady) {
+                try {
+                    editor.layout();
+                    editor.focus();
+                } catch (e) {
+                    console.warn('Editor focus failed:', e);
+                    dom.fallbackEditor.focus();
+                }
+            } else {
+                dom.fallbackEditor.focus();
+                setTimeout(() => {
+                    dom.fallbackEditor.scrollTop = dom.fallbackEditor.scrollHeight;
+                }, 0);
+            }
+        }
+
+        async function enterFullscreen() {
+            const root = document.documentElement;
+            const method = root.requestFullscreen || root.webkitRequestFullscreen || root.msRequestFullscreen;
+            if (!method) {
+                setStatus('Fullscreen is not supported in this browser.');
+                return;
+            }
+            try {
+                await method.call(root);
+                focusEditor();
+                setStatus('Fullscreen active.');
+            } catch (error) {
+                setStatus(`Fullscreen blocked: ${error.message}`);
+
+        }
+}
+
+        function tryImmediateFullscreen() {
+            if (fullscreenAttempted || document.fullscreenElement) {
+                return;
+            }
+            fullscreenAttempted = true;
+            enterFullscreen();
+        }
+
+        function renderHistory(versions) {
+            dom.historyList.innerHTML = '';
+            dom.historyCount.textContent = `${versions.length} snapshot${versions.length === 1 ? '' : 's'}`;
+            if (!versions.length) {
+                dom.historyList.innerHTML = '<div class="history-item"><strong>No saved versions yet</strong><span>Autosaves and verified saves will appear here.</span></div>';
+                return;
+            }
+            [...versions].reverse().forEach((version) => {
+                const item = document.createElement('div');
+                item.className = 'history-item';
+                item.innerHTML = `<strong>v${version.version} - ${version.filename}</strong><span>${version.reason} - ${formatTimestamp(version.saved_at)}</span>`;
+                dom.historyList.appendChild(item);
+            });
+        }
+
+        function applyState(state) {
+            currentState = { ...currentState, ...state };
+            warnings = currentState.warning_count || warnings || 0;
+
+            dom.languageSelect.value = currentState.language || 'python';
+            dom.fileLabel.textContent = currentState.current_file || fileNameForLanguage(currentState.language || 'python');
+            dom.editorSubtitle.textContent = `Last active: ${formatTimestamp(currentState.last_active)}`;
+            dom.lastSaveLabel.textContent = `Last save: ${formatTimestamp(currentState.last_saved)}`;
+            setPill(dom.lockPill, currentState.locked ? 'Locked' : 'Unlocked', currentState.locked ? 'warn' : 'good');
+            setPill(dom.verifyPill, currentState.verified ? 'Verified' : 'Not verified', currentState.verified ? 'good' : 'warn');
+            setPill(dom.warningPill, `Warnings: ${warnings}`, warnings ? 'bad' : '');
+            setPill(dom.activityPill, `Status: ${currentState.status || 'idle'}`, currentState.status === 'active' ? 'good' : (currentState.status === 'idle' ? 'warn' : 'bad'));
+
+            setReadonly(!!currentState.locked);
+            renderHistory(currentState.versions || []);
+            
+            if (!isTyping && editorReady) {
+                setCode(currentState.code || '');
+            } else if (!editorReady) {
+                pendingCodeUpdate = currentState.code || '';
+            }
+
+            if (currentState.locked) {
+                showLockScreen("Screen locked by teacher.");
+            } else {
+                hideLockScreen();
+            }
+
+            if (editor && editorReady) {
+                try {
+                    monaco.editor.setModelLanguage(editor.getModel(), monacoLanguage(currentState.language || 'python'));
+                } catch (e) {
+                    console.warn('Set model language failed:', e);
+                }
+            }
+        }
+
+        function scheduleIdleWatch() {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => {
+                if (socket) {
+                    socket.emit('status_update', { student_id: studentId, status: 'idle' });
+                }
+                setPill(dom.activityPill, 'Status: idle', 'warn');
+            }, idleMs);
+        }
+
+        function sendCodeUpdate(snapshot = false, reason = 'typing') {
+            if (!socket || currentState.locked) return;
+
+            const code = getCode();
+            const language = dom.languageSelect.value;
+            const hasChanged = code !== lastSentCode || language !== currentState.language;
+            const shouldSendSnapshot = snapshot && (reason !== 'autosave' || code !== lastSnapshotCode);
+            if (!hasChanged && !shouldSendSnapshot) return;
+
+            lastSentCode = code;
+            if (snapshot) {
+                lastSnapshotCode = code;
+            }
+
+            dom.syncStatus.textContent = shouldSendSnapshot ? 'Saving snapshot...' : 'Syncing...';
+            socket.emit('code_update', {
+                student_id: studentId,
+                code,
+                language,
+                snapshot: shouldSendSnapshot,
+                reason: snapshot ? reason : 'typing',
+                status: 'active'
+            });
+        }
+
+        function onEditorChange() {
+
+
+            if (currentState.locked) return;
+
+            isTyping = true;
+            setPill(dom.activityPill, 'Status: active', 'good');
+            setStatus('Changes detected. Syncing live to teacher dashboard.');
+            
+            clearTimeout(typingTimer);
+            
+            typingTimer = setTimeout(() => {
+                isTyping = false;
+                sendCodeUpdate(true, 'autosave');
+                
+                if (pendingCodeUpdate !== null) {
+                    setCode(pendingCodeUpdate);
+                    pendingCodeUpdate = null;
+                }
+            }, saveIntervalMs);
+            
+            sendCodeUpdate(false, 'typing');
+            scheduleIdleWatch();
+        }
+
+        async function runCode() {
+            if (currentState.locked) {
+                dom.terminalBody.textContent = '❌ Cannot run code – workspace is locked by teacher.';
+                return;
+            }
+
+            const code = getCode();
+            if (!code.trim()) {
+                dom.terminalBody.textContent = '⚠️ No code to execute.';
+                return;
+            }
+
+            dom.runBtn.disabled = true;
+            dom.terminalBody.textContent = '⏳ Executing...';
+            try {
+                const response = await fetch('/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        student_id: studentId,
+                        language: dom.languageSelect.value,
+                        code
+                    })
+                });
+
+                let payload;
+                try {
+                    payload = await response.json();
+                } catch (jsonError) {
+                    console.error('JSON parfse error:', jsonError);  
+                    dom.terminalBody.textContent = `🚫 Failed to parse server response (HTTP ${response.status}).`;
+                    return;
+                }
+
+                let outputText = '';
+                if (payload.output) outputText += `✅ STDOUT\n${payload.output}\n\n`;
+                if (payload.error) outputText += `❌ ERROR\n${payload.error}\n\n`;
+                if (!payload.output && !payload.error) {
+                    outputText = `ℹ️ No output (exit code ${payload.return_code ?? '?'})`;
+                }
+                outputText += `\n\n--- Debug Info ---\nStatus: ${response.status}\nLanguage: ${dom.languageSelect.value}\nCode length: ${code.length}`;
+                dom.terminalBody.textContent = outputText || 'Execution finished.';
+            } catch (error) {
+                console.error('Execution error:', error);
+                dom.terminalBody.textContent = `🚫 Execution failed.\n${error}`;
+            } finally {
+                dom.runBtn.disabled = !!currentState.locked;
+            }
+        }
+
+        function showLockScreen(message) {
+            let lockOverlay = document.getElementById('lock-overlay');
+            if (!lockOverlay) {
+                lockOverlay = document.createElement('div');
+                lockOverlay.id = 'lock-overlay';
+                lockOverlay.style.cssText = `
+                    position: fixed;
+                    top: 0;
+                    left: 0;
+                    width: 100vw;
+                    height: 100vh;
+                    background: rgba(0, 0, 0, 0.9);
+                    color: white;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: center;
+                    align-items: center;
+                    z-index: 10000;
+                    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+                    font-size: 2rem;
+                    text-align: center;
+                `;
+                document.body.appendChild(lockOverlay);
+            }
+            lockOverlay.innerHTML = `
+                <div style="font-size: 4rem; margin-bottom: 20px;">🔒</div>
+                <div style="font-weight: bold; margin-bottom: 10px;">SCREEN LOCKED</div>
+                <div style="font-size: 1.2rem; opacity: 0.8;">${message}</div>
+            `;
+            lockOverlay.style.display = 'flex';
+        }
+
+        function hideLockScreen() {
+            const lockOverlay = document.getElementById('lock-overlay');
+            if (lockOverlay) {
+                lockOverlay.style.display = 'none';
+            }
+        }
+
+        async function forceFullscreen() {
+            if (fullscreenRequired && !document.fullscreenElement) {
+                setStatus('Entering fullscreen mode...');
+                await enterFullscreen();
+            }
+        }
+        
+        forceFullscreen();
+        document.addEventListener('click', tryImmediateFullscreen, { once: true });
+        document.addEventListener('keydown', () => {
+            if (fullscreenRequired && !document.fullscreenElement) {
+                forceFullscreen();
+            }
+        }, { once: true });
+
+        function updateClassroomDisplay() {
+            if (classroomInfo && classroomInfo.name && classroomInfo.code) {
+                dom.classroomBadge.classList.remove('no-class');
+                dom.classroomBadge.querySelector('svg').classList.remove('no-class');
+                dom.classroomText.textContent = `${classroomInfo.name} (${classroomInfo.code})`;
+                dom.classroomBadge.title = `Classroom: ${classroomInfo.name}\nCode: ${classroomInfo.code}`;
+            } else {
+                dom.classroomBadge.classList.add('no-class');
+                dom.classroomBadge.querySelector('svg').classList.add('no-class');
+                dom.classroomText.textContent = 'No Classroom Assigned';
+                dom.classroomBadge.title = 'You are not assigned to any classroom';
+            }
+        }
+
+        async function loadClassroomInfo() {
+            try {
+                const response = await fetch(`/api/student/${studentId}/classroom`);
+                if (response.ok) {
+                    const data = await response.json();
+                    classroomInfo = data.classroom || null;
+                    updateClassroomDisplay();
+                    
+                    // Show teacher name if available
+                    if (data.teacher_name) {
+                        const teacherBadge = document.getElementById('teacher-badge');
+                        const teacherNameText = document.getElementById('teacher-name-text');
+                        if (teacherBadge && teacherNameText) {
+                            teacherNameText.textContent = data.teacher_name;
+                            teacherBadge.style.display = 'inline-block';
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to load classroom info:', error);
+                updateClassroomDisplay();
+            }
+        }
+
+        dom.languageSelect.addEventListener('change', () => {
+            if (editor && editorReady) {
+                try {
+                    monaco.editor.setModelLanguage(editor.getModel(), monacoLanguage(dom.languageSelect.value));
+                } catch (e) {
+                    console.warn('Language change failed:', e);
+                }
+            }
+            applyState({ language: dom.languageSelect.value, current_file: fileNameForLanguage(dom.languageSelect.value) });
+            sendCodeUpdate(true, 'language_change');
+        });
+
+        if (socket) {
+            socket.on('connect', () => {
+                setPill(dom.connectionPill, 'Socket connected', 'good');
+                dom.syncStatus.textContent = 'Connected';
+                socket.emit('register_student', {
+                    student_id: studentId,
+                    language: initialStudent.language || 'python'
+                });
+            });
+
+            socket.on('disconnect', () => {
+                setPill(dom.connectionPill, 'Socket disconnected', 'bad');
+                dom.syncStatus.textContent = 'Disconnected';
+            });
+
+            socket.on('student_state', (state) => {
+                applyState(state);
+                dom.syncStatus.textContent = state.snapshot_created ? 'Snapshot saved' : 'Synced';
+                if (state.snapshot_created) {
+                    lastSnapshotCode = getCode();
+                    setStatus('Snapshot saved successfully');
+                }
+            });
+
+            socket.on('teacher_assigned', (data) => {
+                const teacherBadge = document.getElementById('teacher-badge');
+                const teacherNameText = document.getElementById('teacher-name-text');
+                if (teacherBadge && teacherNameText) {
+                    teacherNameText.textContent = data.teacher_name;
+                    teacherBadge.style.display = 'inline-block';
+                }
+            });
+
+            socket.on('lock_control', (payload) => {
+                applyState({
+                    locked: payload.locked,
+                    verified: payload.verified,
+                    verified_at: payload.verified_at
+                });
+                if (payload.locked) {
+                    showLockScreen(payload.message || "Screen locked by teacher.");
+                } else {
+                    hideLockScreen();
+                }
+                if (payload.message) {
+                    setStatus(payload.message);
+                }
+            });
+
+            socket.on('server_error', (payload) => {
+                dom.terminalBody.textContent = payload.message || 'Server error';
+            });
+        } else {
+            setPill(dom.connectionPill, 'Socket client failed to load', 'bad');
+            dom.terminalBody.textContent = 'Socket.IO client failed to load.';
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!socket) return;
+            // FIX: Don't count warning if logging out
+            if (document.hidden && !isLoggingOut) {
+                warnings += 1;
+                setPill(dom.warningPill, `Warnings: ${warnings}`, 'bad');
+                socket.emit('status_update', { student_id: studentId, status: 'tab_switched' });
+            } else if (!document.hidden) {
+                socket.emit('status_update', { student_id: studentId, status: 'active' });
+                scheduleIdleWatch();
+            }
+        });
+
+        // ===== FIX: Check isLoggingOut flag before sending warning =====
+        document.addEventListener('fullscreenchange', () => {
+            if (!socket) return;
+            if (!document.fullscreenElement && !isLoggingOut) {
+                // Only trigger warning if NOT logging out
+                socket.emit('status_update', { student_id: studentId, status: 'warning_windowed' });
+            } else if (!document.fullscreenElement && isLoggingOut) {
+                console.log('Fullscreen exited due to logout - no warning triggered');
+            }
+        });
+
+        // ===== ANTI-CHEATING MEASURES =====
+        
+        document.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            setStatus('Right-click disabled for exam security');
+        });
+
+        document.addEventListener('copy', (event) => {
+            event.preventDefault();
+            setStatus('Copy disabled for exam security');
+            warnings++;
+            if (socket) socket.emit('status_update', { student_id: studentId, status: 'copy_attempt' });
+        });
+
+        document.addEventListener('cut', (event) => {
+            event.preventDefault();
+            setStatus('Cut disabled for exam security');
+            warnings++;
+            if (socket) socket.emit('status_update', { student_id: studentId, status: 'cut_attempt' });
+        });
+
+        document.addEventListener('paste', (event) => {
+            event.preventDefault();
+            setStatus('Paste disabled for exam security');
+            warnings++;
+            if (socket) socket.emit('status_update', { student_id: studentId, status: 'paste_attempt' });
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (editor && editorReady && editor.hasTextFocus()) {
+                return;
+            }
+            
+            const key = event.key.toLowerCase();
+            const ctrl = event.ctrlKey || event.metaKey;
+            
+            if (ctrl && (key === 'c' || key === 'v' || key === 'x')) {
+                event.preventDefault();
+                setStatus('Keyboard shortcut disabled for exam security');
+                warnings++;
+                if (socket) socket.emit('status_update', { student_id: studentId, status: 'shortcut_attempt' });
+                return;
+            }
+            
+            if (ctrl && (key === 'u' || key === 'i')) {
+                event.preventDefault();
+                setStatus('This shortcut is disabled for exam security');
+                warnings++;
+                if (socket) socket.emit('status_update', { student_id: studentId, status: 'shortcut_attempt' });
+                return;
+            }
+            
+            if (ctrl && (key === 's' || (event.shiftKey && key === 's'))) {
+                event.preventDefault();
+                setStatus('Save shortcut disabled - use the Save button instead');
+                return;
+            }
+            
+            if (ctrl && key === 'a') {
+                event.preventDefault();
+                setStatus('Select all disabled for exam security');
+                return;
+            }
+            
+            if (key === 'f12') {
+                event.preventDefault();
+                setStatus('Developer tools disabled for exam security');
+                warnings++;
+                if (socket) socket.emit('status_update', { student_id: studentId, status: 'devtools_attempt' });
+                return;
+            }
+            
+            if (event.altKey && (key === 'tab' || key === 'shift')) {
+                event.preventDefault();
+                setStatus('Alt+Tab disabled - stay in the exam window');
+                warnings++;
+                if (socket) socket.emit('status_update', { student_id: studentId, status: 'tab_switch_attempt' });
+                return;
+            }
+        });
+
+        document.addEventListener('selectstart', (event) => {
+            if (editor && editorReady && editor.hasTextFocus()) {
+                return;
+            }
+            if (event.target === dom.fallbackEditor) {
+                return;
+            }
+            event.preventDefault();
+        });
+
+        document.addEventListener('dragstart', (event) => {
+            event.preventDefault();
+            setStatus('Drag disabled for exam security');
+        });
+
+        document.addEventListener('drop', (event) => {
+            event.preventDefault();
+            setStatus('Drop disabled for exam security');
+        });
+
+        // ===== END ANTI-CHEATING =====
+
+        dom.fallbackEditor.addEventListener('keydown', (event) => {
+            if (event.key === 'Tab') {
+                event.preventDefault();
+                const start = dom.fallbackEditor.selectionStart;
+                const end = dom.fallbackEditor.selectionEnd;
+                dom.fallbackEditor.value = dom.fallbackEditor.value.substring(0, start) + '    ' + dom.fallbackEditor.value.substring(end);
+                dom.fallbackEditor.selectionStart = dom.fallbackEditor.selectionEnd = start + 4;
+            }
+        });
+        
+        dom.fallbackEditor.addEventListener('input', () => {
+            if (currentState.locked) return;
+            isTyping = true;
+            clearTimeout(typingTimer);
+            typingTimer = setTimeout(() => {
+                isTyping = false;
+                sendCodeUpdate(true, 'autosave');
+            }, saveIntervalMs);
+            sendCodeUpdate(false, 'typing');
+            scheduleIdleWatch();
+        });
+
+        dom.saveBtn.addEventListener('click', () => sendCodeUpdate(true, 'manual_snapshot'));
+        dom.runBtn.addEventListener('click', runCode);
+
+        // ===== FIX: Set logout flag when logout link is clicked =====
+        if (dom.logoutLink) {
+            dom.logoutLink.addEventListener('click', (e) => {
+                console.log('Logout clicked - setting isLoggingOut flag');
+                isLoggingOut = true;
+                // Optional: Send a final status update before logout
+                if (socket) {
+                    socket.emit('status_update', { student_id: studentId, status: 'logging_out' });
+                }
+                // Allow the link to proceed normally after a brief delay
+                setTimeout(() => {
+                    isLoggingOut = false;
+                }, 2000);
+            });
+        }
+
+        loadClassroomInfo();
+
+        let monacoLoaded = false;
+        const monacoTimeout = setTimeout(() => {
+            if (!monacoLoaded) {
+                console.warn('Monaco editor loading timeout, using fallback');
+                dom.terminalBody.textContent = 'Monaco editor loading timeout. Using fallback text editor.';
+                setStatus('Using fallback text editor');
+                editorReady = true;
+                if (pendingCodeUpdate !== null) {
+                    setCode(pendingCodeUpdate);
+                    pendingCodeUpdate = null;
+                }
+                focusEditor();
+            }
+        }, 10000);
+
+        if (typeof require === 'function') {
+            require.config({ paths: { vs: 'https://unpkg.com/monaco-editor@0.45.0/min/vs' } });
+            require(['vs/editor/editor.main'], function() {
+                clearTimeout(monacoTimeout);
+                monacoLoaded = true;
+                try {
+                    editor = monaco.editor.create(dom.editorContainer, {
+                        value: dom.fallbackEditor.value,
+                        language: monacoLanguage(initialStudent.language || 'python'),
+                        theme: 'vs',
+                        automaticLayout: true,
+                        fontSize: 15,
+                        minimap: { enabled: false },
+                        readOnly: !!initialStudent.locked,
+                        scrollBeyondLastLine: false,
+                        wordWrap: 'on',
+                        tabSize: 4,
+                        insertSpaces: true,
+                        lineNumbers: 'on',
+                        roundedSelection: false,
+                        scrollbar: {
+                            vertical: 'visible',
+                            horizontal: 'visible'
+                        },
+                        cursorBlinking: 'blink',
+                        cursorSmoothCaretAnimation: 'on',
+                        renderWhitespace: 'selection',
+                        bracketPairColorization: { enabled: true },
+                        guides: {
+                            bracketPairs: true,
+                            indentation: true
+                        },
+                        suggestOnTriggerCharacters: true,
+                        acceptSuggestionOnEnter: 'on',
+                        tabCompletion: 'on'
+                    });
+                    
+                    dom.fallbackEditor.style.display = 'none';
+                    dom.editorContainer.style.zIndex = '3';
+                    
+                    editor.onDidChangeModelContent(() => {
+                        onEditorChange();
+                    });
+                    
+                    dom.editorContainer.addEventListener('click', () => {
+                        if (editor && editorReady) {
+                            editor.focus();
+                        }
+                    });
+                    
+                    editor.onDidFocusEditorText(() => {
+                        setStatus('Editor focused - you can type normally');
+                    });
+                    
+                    editor.onDidBlurEditorText(() => {
+                        setStatus('Editor unfocused');
+                    });
+                    
+                    setTimeout(() => {
+                        editorReady = true;
+                        if (editor) {
+                            editor.layout();
+                        }
+                        if (pendingCodeUpdate !== null) {
+                            setCode(pendingCodeUpdate);
+                            pendingCodeUpdate = null;
+                        }
+                        console.log('Editor ready - user can now type');
+                    }, 500);
+                    
+                    window.addEventListener('resize', () => {
+                        if (editor && editorReady) {
+                            setTimeout(() => editor.layout(), 0);
+                        }
+                    });
+                    
+                    console.log('Monaco editor created successfully');
+                    setStatus('Monaco editor loaded successfully - click to start typing');
+                } catch (error) {
+                    clearTimeout(monacoTimeout);
+                    console.error('Monaco editor creation failed:', error);
+                    dom.terminalBody.textContent = 'Monaco editor failed to initialize. Using fallback editor.';
+                    setStatus('Using fallback text editor');
+                    dom.fallbackEditor.style.display = 'block';
+                    dom.editorContainer.style.zIndex = '1';
+                    editorReady = true;
+                    if (pendingCodeUpdate !== null) {
+                        setCode(pendingCodeUpdate);
+                        pendingCodeUpdate = null;
+                    }
+                    focusEditor();
+                }
+            }, function(error) {
+                clearTimeout(monacoTimeout);
+                console.error('Monaco editor loading failed:', error);
+                dom.terminalBody.textContent = 'Monaco editor failed to load from CDN. Using fallback text editor.';
+                setStatus('Using fallback text editor');
+                dom.fallbackEditor.style.display = 'block';
+                dom.editorContainer.style.zIndex = '1';
+                editorReady = true;
+                if (pendingCodeUpdate !== null) {
+                    setCode(pendingCodeUpdate);
+                    pendingCodeUpdate = null;
+                }
+                focusEditor();
+            });
+        } else {
+            console.warn('Require.js not loaded, Monaco editor unavailable');
+            dom.terminalBody.textContent = 'Monaco loader not available. Using fallback text editor.';
+            setStatus('Using fallback text editor');
+            dom.fallbackEditor.style.display = 'block';
+            dom.editorContainer.style.zIndex = '1';
+            editorReady = true;
+            if (pendingCodeUpdate !== null) {
+                setCode(pendingCodeUpdate);
+                pendingCodeUpdate = null;
+            }
+            focusEditor();
+        }
+
+        applyState(initialStudent);
+        scheduleIdleWatch();
+        // Check and display exam mode status
+async function checkExamModeStatus() {
+    try {
+        const res = await fetch(`/api/student/${studentId}/classroom`);
+        if (res.ok) {
+            const data = await res.json();
+            // You can extend the backend to return exam_mode status
+            // For now, this is a placeholder for future enhancement
+        }
+    } catch (err) {
+        console.log('Exam mode check:', err);
+    }
+}
+checkExamModeStatus();
+
+    </script>
+</body>
+</html>
+

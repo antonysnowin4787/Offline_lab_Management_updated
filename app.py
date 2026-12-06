@@ -1,0 +1,1980 @@
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import os
+import socket
+import bcrypt
+# Track active teachers per classroom {classroom_id: set of teacher_ids}
+active_teachers = {}
+try:
+    import resource
+    HAS_RESOURCE = True
+except ImportError:
+    HAS_RESOURCE = False  # Windows doesn't have this module
+
+from datetime import datetime, timezone, timedelta
+from difflib import SequenceMatcher
+from functools import wraps
+from pathlib import Path
+from contextlib import contextmanager
+import time
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
+
+# Try to import psutil for system monitoring
+try:
+    import psutil
+    HAS_PSUTIL = True
+except ImportError:
+    HAS_PSUTIL = False
+
+from flask import Flask, jsonify, redirect, render_template,render_template_string,request, session, url_for, abort, make_response, g
+from flask_socketio import SocketIO, emit, join_room, disconnect
+from werkzeug.security import generate_password_hash, check_password_hash   
+
+# ============ SECURITY: Load secrets from .env ============
+SECRET_KEY = os.getenv('SECRET_KEY', 'CHANGE-THIS-IMMEDIATELY-IN-PRODUCTION-xyz789')
+DATABASE_URL = os.getenv('DATABASE_URL', 'postgresql://labuser:labpass123@localhost:5432/lab_monitor')
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+SUBMISSIONS_DIR = Path.home() / "lab_submissions"
+TEMPLATE_DIR = BASE_DIR / "templates"
+
+SUPPORTED_LANGUAGES = {
+    "python": {"extension": "py", "label": "Python 3"},
+    "c": {"extension": "c", "label": "C"},
+    "cpp": {"extension": "cpp", "label": "C++"},
+    "java": {"extension": "java", "label": "Java"},
+}
+
+ROOM_TEACHERS = "teachers"
+
+# ============ SECURITY: Default teacher with hashed password ============
+DEFAULT_TEACHER_USERNAME = "teacher"
+DEFAULT_TEACHER_PASSWORD_HASH = None
+DEFAULT_TEACHER_DISPLAY_NAME = "Lab Instructor"
+
+exam_mode_active = False
+db_lock = threading.Lock()
+exam_registration_locked = False
+
+app = Flask(__name__, template_folder=str(TEMPLATE_DIR))
+
+# ============ SECURITY: Secure session configuration ============
+app.config["SECRET_KEY"] = SECRET_KEY
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
+app.config['SESSION_COOKIE_SECURE'] = False  # Set True if using HTTPS
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
+app.config['SESSION_REFRESH_EACH_REQUEST'] = True
+app.config['SESSION_COOKIE_NAME'] = 'lab_monitor_session'
+
+# ============ SECURITY: Use eventlet for production scaling ============
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="eventlet",
+                   max_http_buffer_size=1e8, ping_timeout=60, ping_interval=25)
+
+# ============ Get Local Network IP ============
+def get_local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except:
+        return "127.0.0.1"
+
+# ============ Datetime Serialization Helper ============
+def serialize_datetime(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
+
+# ============ SECURITY: Password Hashing Functions ============
+def hash_password(password):
+    """Hash password using bcrypt"""
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+def verify_password(password, password_hash):
+    """Verify password against bcrypt hash"""
+    try:
+        return bcrypt.checkpw(password.encode('utf-8'), password_hash.encode('utf-8'))
+    except:
+        return False
+
+# ============ Error Handlers ============
+@app.errorhandler(404)
+def not_found_error(error):
+    return render_template_string("""
+        <!DOCTYPE html><html><head><title>404</title>
+        <style>body{font-family:sans-serif;text-align:center;padding:50px;background:#f5f5f5;}
+        h1{color:#333;} a{color:#007bff;}</style></head>
+        <body><h1>404 - Page Not Found</h1><p>The page you are looking for does not exist.</p>
+        <a href="/">Go Home</a></body></html>
+    """), 404
+
+@app.errorhandler(500)
+def internal_error(error):
+    return render_template_string("""
+        <!DOCTYPE html><html><head><title>500 Error</title>
+        <style>body{font-family:sans-serif;text-align:center;padding:50px;background:#fff0f0;}
+        h1{color:#d9534f;} a{color:#007bff;}</style></head>
+        <body><h1>500 - Internal Server Error</h1><p>Something went wrong on the server.</p>
+        <a href="/">Go Home</a></body></html>
+    """), 500
+
+@app.route("/test")
+def test_route():
+    local_ip = get_local_ip()
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><title>Server Test</title>
+    <style>body{{font-family:sans-serif;padding:40px;background:#f0f4f8;}}
+    .box{{background:white;padding:30px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,0.1);max-width:600px;margin:0 auto;}}
+    h1{{color:#2d3748;}} .url{{background:#e2e8f0;padding:10px;border-radius:5px;margin:10px 0;font-family:monospace;}}
+    .success{{color:#38a169;}} .error{{color:#e53e3e;}}</style></head>
+    <body>
+    <div class="box">
+        <h1 class="success">✅ Server is Running!</h1>
+        <p>The backend is working correctly. Try these URLs:</p>
+        <div class="url">📍 http://127.0.0.1:5001</div>
+        <div class="url">📍 http://{local_ip}:5001</div>
+        <p><strong>Default Teacher Login:</strong> teacher / teach123</p>
+        <p><strong>Student Login:</strong> Any ID (e.g., 101) / Any Password</p>
+        <hr style="margin:20px 0;border:none;border-top:1px solid #e2e8f0;">
+        <a href="/" style="display:inline-block;background:#4299e1;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;">Go to Login Page</a>
+    </div>
+    </body>
+    </html>
+    """
+
+# ============ PostgreSQL Database Functions ============
+def get_db_connection():
+    import psycopg2
+    from psycopg2 import pool
+    try:
+        conn = psycopg2.connect(DATABASE_URL)
+        return conn
+    except Exception as e:
+        print(f"❌ Database Connection Failed: {e}")
+        raise
+
+@contextmanager
+def get_db():
+    conn = None
+    try:
+        conn = get_db_connection()
+        yield conn
+    finally:
+        if conn:
+            conn.close()
+
+def ensure_storage():
+    SUBMISSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    
+    if not TEMPLATE_DIR.exists():
+        print(f"⚠️  WARNING: Templates folder not found at {TEMPLATE_DIR}")
+        print(f"   Creating templates folder now...")
+        TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            # Teachers table with password hash
+            cursor.execute('''CREATE TABLE IF NOT EXISTS teachers (
+                id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL, display_name TEXT NOT NULL,
+                is_admin BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+            
+            # Classrooms with teacher ownership
+            cursor.execute('''CREATE TABLE IF NOT EXISTS classrooms (
+                id SERIAL PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE NOT NULL,
+                exam_mode BOOLEAN DEFAULT FALSE,
+                registration_locked BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+            
+            # Students with classroom assignment and real names
+            cursor.execute('''CREATE TABLE IF NOT EXISTS students (
+                id SERIAL PRIMARY KEY, student_id TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL, name TEXT NOT NULL,
+                classroom_id INTEGER REFERENCES classrooms(id),
+                is_pre_registered BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+            
+            # Sessions with active login tracking
+            cursor.execute('''CREATE TABLE IF NOT EXISTS sessions (
+                id SERIAL PRIMARY KEY, student_id TEXT UNIQUE NOT NULL REFERENCES students(student_id),
+                status TEXT DEFAULT 'idle', language TEXT DEFAULT 'python', code TEXT DEFAULT '',
+                locked BOOLEAN DEFAULT FALSE, verified BOOLEAN DEFAULT FALSE, verified_at TIMESTAMP,
+                verified_by TEXT, last_active TIMESTAMP, last_saved TIMESTAMP,
+                last_snapshot_at TIMESTAMP, warning_count INTEGER DEFAULT 0,
+                tab_switches INTEGER DEFAULT 0, current_file TEXT, exam_mode TEXT DEFAULT 'default',
+                active_socket_id TEXT)''')
+            
+            # Versions table
+            cursor.execute('''CREATE TABLE IF NOT EXISTS versions (
+                id SERIAL PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id),
+                version INTEGER NOT NULL, filename TEXT NOT NULL, saved_at TIMESTAMP NOT NULL,
+                reason TEXT DEFAULT 'autosave', language TEXT NOT NULL, code TEXT NOT NULL)''')
+            
+            # Create indexes for performance
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_versions_session_version ON versions(session_id, version)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_versions_session_saved_at ON versions(session_id, saved_at)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_sessions_student ON sessions(student_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_sessions_active_socket ON sessions(active_socket_id)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_students_classroom ON students(classroom_id)')
+            
+            # ============ SECURITY: Create default teacher with hashed password ============
+            cursor.execute('SELECT COUNT(*) FROM teachers WHERE username = %s', (DEFAULT_TEACHER_USERNAME,))
+            if cursor.fetchone()[0] == 0:
+                hashed = bcrypt.hashpw("12345".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+                cursor.execute('''INSERT INTO teachers (username, password_hash, display_name, is_admin)
+                    VALUES (%s, %s, %s, %s)''', 
+                    (DEFAULT_TEACHER_USERNAME, hashed, 
+                     DEFAULT_TEACHER_DISPLAY_NAME, True))
+                print("✅ Default teacher account created with hashed password")
+            
+            conn.commit()
+            print("✅ Database tables initialized successfully with security updates.")
+    except Exception as e:
+        print(f"❌ Database Initialization Failed: {e}")
+        print("   Make sure PostgreSQL is running!")
+
+# ============ Helper Functions ============
+def default_code(language):
+    samples = {
+        "python": "print('Start coding here')\n",
+        "c": "#include <stdio.h>\n\nint main(void) {\n    printf(\"Start coding here\\n\");\n    return 0;\n}\n",
+        "cpp": "#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << \"Start coding here\" << endl;\n    return 0;\n}\n",
+        "java": "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Start coding here\");\n    }\n}\n",
+    }
+    return samples.get(language, "")
+
+def main_filename(language):
+    extension = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["python"])["extension"]
+    return "Main.java" if language == "java" else f"main.{extension}"
+
+def student_dir(student_id):
+    return SUBMISSIONS_DIR / f"student_{student_id}"
+
+def save_current_code(student_id, language, code):
+    student_dir(student_id).mkdir(parents=True, exist_ok=True)
+    path = student_dir(student_id) / main_filename(language)
+    path.write_text(code, encoding="utf-8")
+    return path.name
+
+def sanitize_student_id(student_id):
+    return re.sub(r"[^A-Za-z0-9_-]", "", (student_id or "").strip())
+
+def normalize_code(value):
+    return "\n".join(line.rstrip() for line in value.splitlines()).strip()
+
+def serialize_student(student_id, session_data, student_data=None):
+    return {
+        "student_id": student_id,
+        "name": student_data.get("name", f"Student {student_id}") if student_data else f"Student {student_id}",
+        "status": session_data.get("status", "idle"),
+        "online_status": session_data.get("online_status", "offline"),
+        "language": session_data.get("language", "python"),
+        "code": session_data.get("code", ""),
+        "locked": session_data.get("locked", False),
+        "verified": session_data.get("verified", False),
+        "verified_at": serialize_datetime(session_data.get("verified_at")),
+        "verified_by": session_data.get("verified_by"),
+        "last_active": serialize_datetime(session_data.get("last_active")),
+        "last_saved": serialize_datetime(session_data.get("last_saved")),
+        "warning_count": session_data.get("warning_count", 0),
+        "tab_switches": session_data.get("tab_switches", 0),
+        "versions": get_student_versions(student_id, 20),
+        "current_file": session_data.get("current_file"),
+        "classroom_id": student_data.get("classroom_id") if student_data else None,
+    }
+
+def get_or_create_session(student_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT * FROM sessions WHERE student_id = %s', (student_id,))
+            row = cursor.fetchone()
+            if row:
+                columns = [desc[0] for desc in cursor.description]
+                return dict(zip(columns, row))
+            
+            cursor.execute('''INSERT INTO sessions (student_id, status, language, code, current_file, last_active)
+                VALUES (%s, %s, %s, %s, %s, %s)''', 
+                (student_id, 'idle', 'python', default_code('python'), 
+                 main_filename('python'), datetime.now(timezone.utc)))
+            conn.commit()
+            
+            cursor.execute('SELECT * FROM sessions WHERE student_id = %s', (student_id,))
+            row = cursor.fetchone()
+            columns = [desc[0] for desc in cursor.description]
+            return dict(zip(columns, row))
+    except Exception as e:
+        print(f"DB Error in get_or_create_session: {e}")
+        return {"student_id": student_id, "code": "", "language": "python", "locked": False}
+
+def get_student_account(student_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT * FROM students WHERE student_id = %s', (student_id,))
+            row = cursor.fetchone()
+            if row:
+                columns = [desc[0] for desc in cursor.description]
+                return dict(zip(columns, row))
+            return None
+    except:
+        return None
+
+def get_teacher_account(username):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT * FROM teachers WHERE username = %s', (username,))
+            row = cursor.fetchone()
+            if row:
+                columns = [desc[0] for desc in cursor.description]
+                return dict(zip(columns, row))
+            return None
+    except:
+        return None
+
+def get_classroom_students(classroom_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT s.student_id, s.name, s.classroom_id,
+                   sess.status, sess.language, sess.code, sess.locked,
+                   sess.verified, sess.verified_at, sess.verified_by,
+                   sess.last_active, sess.last_saved, sess.warning_count,
+                   sess.tab_switches, sess.current_file, sess.online_status
+            FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id
+            WHERE s.classroom_id = %s''', (classroom_id,))
+            students = {}
+            for row in cursor.fetchall():
+                columns = [desc[0] for desc in cursor.description]
+                data = dict(zip(columns, row))
+                students[data['student_id']] = {
+                    "student_id": data['student_id'], "name": data["name"],
+                    "status": data['status'] or 'idle',
+                    "online_status": data['online_status'] or 'offline',
+                    "language": data['language'] or 'python',
+                    "code": data['code'] or '', "locked": bool(data['locked']),
+                    "verified": bool(data['verified']), "warning_count": data['warning_count'] or 0,
+                    "current_file": data['current_file'],
+                }
+            return students
+    except:
+        return {}
+        
+def get_all_sessions(classroom_id=None):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if classroom_id:
+                cursor.execute('''SELECT s.student_id, s.name, s.classroom_id,
+                    sess.status, sess.language, sess.code, sess.locked,
+                    sess.verified, sess.verified_at, sess.verified_by,
+                    sess.last_active, sess.last_saved, sess.warning_count,
+                    sess.tab_switches, sess.current_file, sess.online_status
+                    FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id
+                    WHERE s.classroom_id = %s''', (classroom_id,))
+            else:
+                cursor.execute('''SELECT s.student_id, s.name, s.classroom_id,
+                    sess.status, sess.language, sess.code, sess.locked,
+                    sess.verified, sess.verified_at, sess.verified_by,
+                    sess.last_active, sess.last_saved, sess.warning_count,
+                    sess.tab_switches, sess.current_file, sess.online_status
+                    FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id''')
+            students = {}
+            for row in cursor.fetchall():
+                columns = [desc[0] for desc in cursor.description]
+                data = dict(zip(columns, row))
+                students[data['student_id']] = {
+                    "student_id": data['student_id'], "name": data['name'],
+                    "status": data['status'] or 'idle', 
+                    "online_status": data['online_status'] or 'offline',
+                    "language": data['language'] or 'python',
+                    "code": data['code'] or '', "locked": bool(data['locked']),
+                    "verified": bool(data['verified']), "warning_count": data['warning_count'] or 0,
+                    "current_file": data['current_file'],
+                }
+            return students
+    except:
+        return {}
+
+def get_student_versions(student_id, limit=20):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT v.version, v.filename, v.saved_at, v.reason, v.language
+                FROM versions v JOIN sessions s ON v.session_id = s.id
+                WHERE s.student_id = %s ORDER BY v.saved_at DESC LIMIT %s''', (student_id, limit))
+            versions = []
+            for row in cursor.fetchall():
+                columns = [desc[0] for desc in cursor.description]
+                data = dict(zip(columns, row))
+                data['saved_at'] = serialize_datetime(data.get('saved_at'))
+                versions.append(data)
+            return versions
+    except Exception as e:
+        print(f"Error in get_student_versions: {e}")
+        return []
+
+def save_student_version(student_id, language, code, reason="autosave"):
+    normalized = normalize_code(code)
+    if not normalized:
+        print(f"⚠️  Empty code, not saving version for {student_id}")
+        return None
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT id FROM sessions WHERE student_id = %s', (student_id,))
+            session_row = cursor.fetchone()
+            if not session_row:
+                print(f"❌ No session found for student {student_id}")
+                return None
+            session_id = session_row[0]
+            
+            cursor.execute('SELECT COALESCE(MAX(version), 0) FROM versions WHERE session_id = %s', (session_id,))
+            version_number = cursor.fetchone()[0] + 1
+            
+            ext = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["python"])["extension"]
+            filename = f"v{version_number}.{ext}"
+            
+            snapshot_path = student_dir(student_id) / filename
+            snapshot_path.write_text(code, encoding="utf-8")
+            
+            cursor.execute('''INSERT INTO versions (session_id, version, filename, saved_at, reason, language, code)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)''', 
+                (session_id, version_number, filename, datetime.now(timezone.utc), reason, language, code))
+            conn.commit()
+            print(f"✅ Saved version {version_number} for {student_id}")
+            return version_number
+    except Exception as e:
+        print(f"❌ Error saving version for {student_id}: {e}")
+        return None
+
+def similarity_report(students):
+    student_items = [(sid, data) for sid, data in students.items() if normalize_code(data.get("code", ""))]
+    pairs = []
+    for i, (left_id, left_data) in enumerate(student_items):
+        for right_id, right_data in student_items[i + 1:]:
+            ratio = SequenceMatcher(None, normalize_code(left_data.get("code", "")), 
+                                   normalize_code(right_data.get("code", ""))).ratio()
+            pairs.append({"students": [left_id, right_id], "score": round(ratio * 100, 1)})
+    pairs.sort(key=lambda x: x["score"], reverse=True)
+    return pairs[:5]
+
+def teacher_payload(students, classroom_id=None):
+    visible_students = {}
+    for student_id, student in students.items():
+        visible_students[student_id] = serialize_student(student_id, student, student)
+        visible_students[student_id]["versions"] = get_student_versions(student_id, 5)
+    alerts = []
+    for student_id, student in students.items():
+        if student.get("warning_count", 0) > 0:
+            alerts.append({"student_id": student_id, "message": f"{student.get('warning_count', 0)} warnings", 
+                          "timestamp": serialize_datetime(student.get("last_active"))})
+        if student.get("locked"):
+            alerts.append({"student_id": student_id, "message": "Submission locked", 
+                          "timestamp": serialize_datetime(student.get("last_active"))})
+    alerts.sort(key=lambda x: x.get("timestamp") or "", reverse=True)
+    return {"students": visible_students, "similarities": similarity_report(students), 
+            "alerts": alerts[:8], "generated_at": datetime.now(timezone.utc).isoformat()}
+
+
+def get_student_classroom_id(student_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT classroom_id FROM students WHERE student_id = %s', (student_id,))
+            row = cursor.fetchone()
+            return row[0] if row else None
+    except:
+        return None
+
+# ============ SECURITY: Per-classroom broadcast throttling ============
+_last_broadcast_time = {}
+def broadcast_teacher_state(students=None, classroom_id=None, room=ROOM_TEACHERS):
+    global _last_broadcast_time
+    now = time.time()
+    
+    if classroom_id:
+        # Broadcast only to teachers in this classroom
+        throttle_key = str(classroom_id)
+        if throttle_key in _last_broadcast_time and now - _last_broadcast_time[throttle_key] < 1.0:
+            return
+        _last_broadcast_time[throttle_key] = now
+        if students is None:
+            students = get_all_sessions(classroom_id)
+        socketio.emit("teacher_state", teacher_payload(students, classroom_id), room=room)
+    else:
+        # Broadcast per classroom to avoid mixing students
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT id FROM classrooms')
+                classroom_ids = [row[0] for row in cursor.fetchall()]
+            for cid in classroom_ids:
+                throttle_key = str(cid)
+                if throttle_key in _last_broadcast_time and now - _last_broadcast_time[throttle_key] < 1.0:
+                    continue
+                _last_broadcast_time[throttle_key] = now
+                classroom_students = get_all_sessions(cid)
+                socketio.emit("teacher_state", teacher_payload(classroom_students, cid), room=ROOM_TEACHERS)
+        except:
+            pass
+# ============ SECURITY: Code Execution with CPU/Memory Limits ============
+def execute_code(language, code):
+    """Execute code safely with resource limits"""
+    # Block tkinter
+    if language == "python" and ("tkinter" in code or "turtle" in code):
+        return "", "⚠️ tkinter and turtle are not supported in this environment. GUI applications cannot run on a server.", -1
+
+    try:
+        if language == "python":
+            workspace = Path(tempfile.mkdtemp(prefix="lab_exec_"))
+            script_file = workspace / "script.py"
+            script_file.write_text(code, encoding="utf-8")
+            
+            # SECURITY: Run with resource limits
+            result = subprocess.run(
+                [sys.executable, "-u", str(script_file)],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                cwd=str(workspace),
+                preexec_fn=set_resource_limits if os.name != 'nt' else None
+            )
+            
+            stdout = result.stdout if result.stdout else ""
+            stderr = result.stderr if result.stderr else ""
+            
+            shutil.rmtree(workspace, ignore_errors=True)
+            
+            return stdout, stderr, result.returncode
+        
+        elif language in ["c", "cpp"]:
+            workspace = Path(tempfile.mkdtemp(prefix="lab_exec_"))
+            ext = "c" if language == "c" else "cpp"
+            compiler = "gcc" if language == "c" else "g++"
+            
+            source_file = workspace / f"main.{ext}"
+            binary_file = workspace / "main"
+            
+            source_file.write_text(code, encoding="utf-8")
+            
+            compile_result = subprocess.run(
+                [compiler, str(source_file), "-o", str(binary_file)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                cwd=str(workspace),
+                preexec_fn=set_resource_limits if os.name != 'nt' else None
+            )
+            
+            if compile_result.returncode != 0:
+                shutil.rmtree(workspace, ignore_errors=True)
+                return "", f"🔴 Compilation Error:\n{compile_result.stderr}", compile_result.returncode
+            
+            run_result = subprocess.run(
+                [str(binary_file)],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                cwd=str(workspace),
+                preexec_fn=set_resource_limits if os.name != 'nt' else None
+            )
+            
+            stdout = run_result.stdout if run_result.stdout else ""
+            stderr = run_result.stderr if run_result.stderr else ""
+            
+            shutil.rmtree(workspace, ignore_errors=True)
+            
+            return stdout, stderr, run_result.returncode
+        
+        elif language == "java":
+            workspace = Path(tempfile.mkdtemp(prefix="lab_exec_"))
+            source_file = workspace / "Main.java"
+            source_file.write_text(code, encoding="utf-8")
+            
+            compile_result = subprocess.run(
+                ["javac", str(source_file)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                cwd=str(workspace),
+                preexec_fn=set_resource_limits if os.name != 'nt' else None
+            )
+            
+            if compile_result.returncode != 0:
+                shutil.rmtree(workspace, ignore_errors=True)
+                return "", f"🔴 Compilation Error:\n{compile_result.stderr}", compile_result.returncode
+            
+            run_result = subprocess.run(
+                ["java", "Main"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                cwd=str(workspace),
+                preexec_fn=set_resource_limits if os.name != 'nt' else None
+            )
+            
+            stdout = run_result.stdout if run_result.stdout else ""
+            stderr = run_result.stderr if run_result.stderr else ""
+            
+            shutil.rmtree(workspace, ignore_errors=True)
+            
+            return stdout, stderr, run_result.returncode
+        
+        else:
+            return "", f"❌ Unsupported language: {language}", -1
+            
+    except subprocess.TimeoutExpired:
+        return "", "⏱️ Execution timed out after 5 seconds", -1
+    except FileNotFoundError as e:
+        missing = e.filename if e.filename else "compiler/interpreter"
+        return "", f"❌ Compiler/Interpreter not found: {missing}. Please ensure gcc/g++/javac/python is installed.", -1
+    except Exception as e:
+        print(f"❌ Execution exception: {type(e).__name__}: {e}")
+        return "", f"❌ Execution error: {str(e)}", -1
+
+def set_resource_limits():
+    """SECURITY: Set CPU and memory limits for code execution (Unix only)"""
+    if not HAS_RESOURCE:
+        return  # Windows - skip resource limits
+    
+    try:
+        # Limit memory to 256MB
+        resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+        # Limit CPU time to 5 seconds
+        resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
+    except Exception as e:
+        print(f"⚠️  Resource limits failed: {e}")
+
+   
+
+def login_required(role):
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if session.get("role") != role:
+                return redirect(url_for("index"))
+            return view(*args, **kwargs)
+        return wrapped
+    return decorator
+
+# ============ Routes ============
+@app.route("/")
+def index():
+    return render_template("login.html", error=session.pop("login_error", None))
+
+@app.post("/login/student")
+def login_student():
+    student_id = sanitize_student_id(request.form.get("student_id", ""))
+    password = request.form.get("password", "").strip()
+    classroom_code = request.form.get("classroom_code", "").strip().upper()
+
+    if not student_id or not password:
+        session["login_error"] = "Student ID and password are required."
+        return redirect(url_for("index"))
+
+    if not classroom_code:
+        session["login_error"] = "Classroom code is required."
+        return redirect(url_for("index"))
+
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+
+            # Check if student exists and is pre-registered
+            cursor.execute('SELECT * FROM students WHERE student_id = %s AND is_pre_registered = TRUE', (student_id,))
+            row = cursor.fetchone()
+
+            if row is None:
+                session["login_error"] = "Student ID not found. Contact your teacher."
+                return redirect(url_for("index"))
+
+            columns = [desc[0] for desc in cursor.description]
+            student_account = dict(zip(columns, row))
+
+            # Verify password
+            if not verify_password(password, student_account['password_hash']):
+                session["login_error"] = "Invalid credentials."
+                return redirect(url_for("index"))
+
+            # Check if student has a classroom assigned
+            if not student_account.get('classroom_id'):
+                session["login_error"] = "No classroom assigned. Contact your teacher."
+                return redirect(url_for("index"))
+
+            # Verify classroom code matches student's assigned classroom
+            cursor.execute('SELECT id FROM classrooms WHERE code = %s', (classroom_code,))
+            classroom = cursor.fetchone()
+            if not classroom or classroom[0] != student_account['classroom_id']:
+                session["login_error"] = "Invalid classroom code."
+                return redirect(url_for("index"))
+
+            # Check for duplicate active sessions
+            cursor.execute('''SELECT s.is_logged_in, sess.last_active 
+                            FROM students s
+                            LEFT JOIN sessions sess ON s.student_id = sess.student_id
+                            WHERE s.student_id = %s''', (student_id,))
+            row = cursor.fetchone()
+            if row and row[0]:  # is_logged_in is TRUE
+                last_active = row[1]
+                allow_login = False
+                if last_active is None:
+                    allow_login = True
+                else:
+                    if last_active.tzinfo is None:
+                        last_active = last_active.replace(tzinfo=timezone.utc)
+                    now = datetime.now(timezone.utc)
+                    if last_active > now:
+                        last_active = last_active - timedelta(hours=5, minutes=30)
+                    time_diff = datetime.now(timezone.utc) - last_active
+                    if time_diff.total_seconds() > 30:
+                        allow_login = True
+                
+                if not allow_login:
+                    session["login_error"] = "This student ID is already logged in from another device!"
+                    return redirect(url_for("index"))
+                else:
+                    # Reset login flag - session expired
+                    cursor.execute('UPDATE students SET is_logged_in = FALSE WHERE student_id = %s', (student_id,))
+                    conn.commit()
+
+            # Mark student as logged in
+            cursor.execute('UPDATE students SET is_logged_in = TRUE WHERE student_id = %s', (student_id,))
+            cursor.execute('UPDATE sessions SET last_active = %s WHERE student_id = %s', 
+                        (datetime.now(), student_id,))
+            conn.commit()
+
+
+    except Exception as e:
+        session["login_error"] = f"Database error: {str(e)}"
+        return redirect(url_for("index"))
+
+    get_or_create_session(student_id)
+    # Clear only relevant keys, keep admin session alive
+    admin_status = session.get('admin_logged_in', False)
+    for key in ['role', 'student_id', 'student_name', 'teacher_id', 
+            'teacher_name', 'classroom_id', 'classroom_name', 
+            'classroom_code', 'is_admin']:
+        session.pop(key, None)
+    session['admin_logged_in'] = admin_status
+    session["role"] = "student"
+    session["student_id"] = student_id
+    session["student_name"] = student_account.get('name', f"Student {student_id}")
+    session.permanent = True
+    return redirect(url_for("student_portal"))
+    
+@app.post("/login/teacher")
+def login_teacher():
+    username = request.form.get("username", "").strip()
+    password = request.form.get("password", "").strip()
+    classroom_code = request.form.get("classroom_code", "").strip().upper()
+
+    if not username or not password or not classroom_code:
+        session["login_error"] = "Username, password and classroom code are required."
+        return redirect(url_for("index"))
+
+    teacher = get_teacher_account(username)
+
+    if not teacher or not verify_password(password, teacher.get("password_hash", "")):
+        session["login_error"] = "Invalid teacher credentials."
+        return redirect(url_for("index"))
+
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT id, name FROM classrooms WHERE code = %s', (classroom_code,))
+            classroom = cursor.fetchone()
+            if not classroom:
+                session["login_error"] = "Classroom code not found."
+                return redirect(url_for("index"))
+
+            classroom_id = classroom[0]
+            classroom_name = classroom[1]
+
+            # Check max 2 teachers per classroom
+            teachers_in_classroom = active_teachers.get(classroom_id, set())
+            teacher_id = teacher['id']
+            
+            # Remove current teacher from count (in case they're rejoining)
+            teachers_without_current = teachers_in_classroom - {teacher_id}
+            
+            if len(teachers_without_current) >= 2:
+                session["login_error"] = "Classroom is full! Maximum 2 teachers allowed per classroom."
+                return redirect(url_for("index"))
+            
+            # Add teacher to active list
+            if classroom_id not in active_teachers:
+                active_teachers[classroom_id] = set()
+            active_teachers[classroom_id].add(teacher_id)
+
+    except Exception as e:
+        session["login_error"] = f"Database error: {str(e)}"
+        return redirect(url_for("index"))[1]
+
+    # Clear only relevant keys, keep admin session alive
+    admin_status = session.get('admin_logged_in', False)
+    for key in ['role', 'student_id', 'student_name', 'teacher_id', 
+            'teacher_name', 'classroom_id', 'classroom_name', 
+            'classroom_code', 'is_admin']:
+        session.pop(key, None)
+    session['admin_logged_in'] = admin_status
+    session["role"] = "teacher"
+    session["teacher_id"] = teacher['id']
+    session["teacher_name"] = teacher.get("display_name", "Teacher")
+    session["is_admin"] = teacher.get("is_admin", False)
+    session["classroom_id"] = classroom_id
+    session["classroom_name"] = classroom_name
+    session["classroom_code"] = classroom_code
+    session.permanent = True
+    return redirect(url_for("teacher_dashboard"))
+
+@app.route("/logout")
+def logout():
+    student_id = session.get("student_id")
+    teacher_id = session.get("teacher_id")
+    classroom_id = session.get("classroom_id")
+    
+    # Remove teacher from active classroom
+    if teacher_id and classroom_id:
+        if classroom_id in active_teachers:
+            active_teachers[classroom_id].discard(teacher_id)
+    
+    if student_id:
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute('UPDATE students SET is_logged_in = FALSE WHERE student_id = %s', (student_id,))
+                conn.commit()
+        except:
+            pass
+    session.clear()
+    return redirect(url_for("index"))
+
+@app.route("/student/portal")
+@login_required("student")
+def student_portal():
+    student_id = session["student_id"]
+    session_data = get_or_create_session(student_id)
+    student_account = get_student_account(student_id)
+    directory = student_dir(student_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    current_file = session_data.get("current_file") or main_filename(session_data.get("language", "python"))
+    
+    workspace_options = []
+    for language, meta in SUPPORTED_LANGUAGES.items():
+        filename = main_filename(language)
+        path = directory / filename
+        workspace_options.append({
+            "language": language, "label": meta["label"], "filename": filename,
+            "exists": path.exists(), "active": filename == current_file,
+        })
+    
+    return render_template("student_portal.html",
+        student=serialize_student(student_id, session_data, student_account),
+        workspace_options=workspace_options)
+
+@app.post("/student/select-workspace")
+@login_required("student")
+def select_workspace():
+    language = request.form.get("language", "python")
+    if language not in SUPPORTED_LANGUAGES:
+        return redirect(url_for("student_portal"))
+    
+    student_id = session["student_id"]
+    session_data = get_or_create_session(student_id)
+    current_code = session_data.get("code") or default_code(language)
+    current_file = save_current_code(student_id, language, current_code)
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('UPDATE sessions SET language = %s, current_file = %s, code = %s WHERE student_id = %s', 
+                          (language, current_file, current_code, student_id))
+            conn.commit()
+    except:
+        pass
+    
+    return redirect(url_for("student_workspace"))
+
+@app.route("/student/workspace")
+@login_required("student")
+def student_workspace():
+    student_id = session["student_id"]
+    session_data = get_or_create_session(student_id)
+    student_account = get_student_account(student_id)
+    
+    if not session_data.get("current_file"):
+        current_file = save_current_code(student_id, session_data["language"], session_data["code"])
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                cursor.execute('UPDATE sessions SET current_file = %s WHERE student_id = %s', (current_file, student_id))
+                conn.commit()
+        except:
+            pass
+    
+    return render_template("student.html", student_id=student_id,
+        student=serialize_student(student_id, session_data, student_account))
+
+@app.route("/teacher")
+@login_required("teacher")
+def teacher_dashboard():
+    return render_template("teacher.html", 
+                         teacher_name=session.get("teacher_name", "Teacher"),
+                         classroom_name=session.get("classroom_name", "Classroom"),
+                         classroom_code=session.get("classroom_code", ""))
+
+# ============ MONITORING ROUTES ============
+@app.route("/monitoring")
+@login_required("teacher")
+def monitoring_dashboard():
+    return render_template("monitoring.html")
+
+@app.route("/api/monitoring/stats")
+@login_required("teacher")
+def get_monitoring_stats():
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            cursor.execute('SELECT COUNT(*) FROM teachers')
+            teachers_count = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM classrooms')
+            classrooms_count = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM students')
+            students_count = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM versions')
+            versions_count = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT version()')
+            db_version = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT pg_database_size(current_database())')
+            db_size_bytes = cursor.fetchone()[0]
+            db_size = f"{round(db_size_bytes / 1024 / 1024, 2)} MB"
+
+            now = datetime.now(timezone.utc)
+            cursor.execute('''SELECT COUNT(*) FROM sessions 
+                              WHERE last_active > %s AND status = 'active' ''', 
+                           (now.replace(second=0, microsecond=0) - timedelta(minutes=5),))
+            active_students = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM sessions WHERE locked = TRUE')
+            locked_students = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM sessions WHERE verified = TRUE')
+            verified_students = cursor.fetchone()[0]
+            
+            cursor.execute('SELECT COUNT(*) FROM sessions WHERE warning_count > 0')
+            warning_students = cursor.fetchone()[0]
+
+            cursor.execute('''SELECT c.name, COUNT(s.id) as count 
+                              FROM classrooms c 
+                              LEFT JOIN students s ON c.id = s.classroom_id 
+                              GROUP BY c.name''')
+            distribution = [{"name": row[0], "students": row[1]} for row in cursor.fetchall()]
+
+        cpu_percent = 0
+        mem_percent = 0
+        mem_avail_gb = 0
+        
+        if HAS_PSUTIL:
+            cpu_percent = psutil.cpu_percent(interval=0.1)
+            mem = psutil.virtual_memory()
+            mem_percent = mem.percent
+            mem_avail_gb = round(mem.available / (1024**3), 2)
+        else:
+            try:
+                with open('/proc/loadavg', 'r') as f:
+                    load = float(f.read().split()[0])
+                    cpu_percent = min(100, load * 10)
+            except:
+                cpu_percent = 0
+            try:
+                with open('/proc/meminfo', 'r') as f:
+                    lines = f.readlines()
+                    total = int([l for l in lines if l.startswith('MemTotal:')][0].split()[1])
+                    avail = int([l for l in lines if l.startswith('MemAvailable:')][0].split()[1])
+                    mem_percent = ((total - avail) / total) * 100
+                    mem_avail_gb = round(avail / 1024 / 1024, 2)
+            except:
+                mem_percent = 0
+                mem_avail_gb = 0
+
+        return jsonify({
+            "database": {
+                "postgresql_version": db_version.split(',')[0],
+                "size": db_size,
+                "teachers": teachers_count,
+                "classrooms": classrooms_count,
+                "students": students_count,
+                "versions": versions_count
+            },
+            "students": {
+                "active": active_students,
+                "locked": locked_students,
+                "verified": verified_students,
+                "with_warnings": warning_students
+            },
+            "system": {
+                "cpu_percent": cpu_percent,
+                "memory_percent": mem_percent,
+                "memory_available_gb": mem_avail_gb,
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            },
+            "classrooms": {
+                "distribution": distribution
+            }
+        })
+    except Exception as e:
+        print(f"Monitoring Stats Error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/monitoring/activity")
+@login_required("teacher")
+def get_monitoring_activity():
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
+            cursor.execute('''
+                SELECT s.student_id, s.name, c.name as classroom, 
+                       sess.status, sess.last_active, sess.locked, sess.warning_count
+                FROM students s
+                JOIN sessions sess ON s.student_id = sess.student_id
+                LEFT JOIN classrooms c ON s.classroom_id = c.id
+                WHERE sess.last_active > %s
+                ORDER BY sess.last_active DESC
+                LIMIT 50
+            ''', (cutoff,))
+            
+            activity = []
+            for row in cursor.fetchall():
+                activity.append({
+                    "student_id": row[0],
+                    "name": row[1],
+                    "classroom": row[2] or "Unassigned",
+                    "status": row[3],
+                    "last_active": serialize_datetime(row[4]),
+                    "locked": bool(row[5]),
+                    "warning_count": row[6] or 0
+                })
+            return jsonify({"activity": activity})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ CLASSROOM MANAGEMENT ============
+@app.route("/api/classrooms", methods=["GET"])
+@login_required("teacher")
+def manage_classrooms():
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT id, name, code, created_at FROM classrooms')
+            classrooms = []
+            for row in cursor.fetchall():
+                columns = [desc[0] for desc in cursor.description]
+                data = dict(zip(columns, row))
+                data['created_at'] = serialize_datetime(data.get('created_at'))
+                classrooms.append(data)
+            return jsonify({"classrooms": classrooms})
+    except Exception as e:
+        print(f"Error fetching classrooms: {e}")
+        return jsonify({"classrooms": []})
+
+@app.route("/api/classroom/<classroom_id>/students")
+@login_required("teacher")
+def classroom_students(classroom_id):
+    # Get classroom_id from teacher's session instead
+    session_classroom_id = session.get("classroom_id")
+    
+    # Make sure teacher can only see their own logged in classroom
+    if str(session_classroom_id) != str(classroom_id):
+        return jsonify({"error": "Unauthorized"}), 403
+    
+    return jsonify({"students": get_classroom_students(classroom_id)})
+
+@app.route("/api/classroom/<classroom_id>", methods=["DELETE"])
+@login_required("teacher")
+def delete_classroom(classroom_id):
+    teacher_id = session.get("teacher_id")
+    is_admin = session.get("is_admin", False)
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            # Verify ownership
+            if not is_admin:
+                cursor.execute('SELECT id FROM classrooms WHERE id = %s AND teacher_id = %s', (classroom_id, teacher_id))
+                if not cursor.fetchone():
+                    return jsonify({"error": "Classroom not found or unauthorized"}), 404
+            
+            cursor.execute('SELECT student_id FROM students WHERE classroom_id = %s', (classroom_id,))
+            student_ids = [row[0] for row in cursor.fetchall()]
+            
+            cursor.execute('DELETE FROM versions WHERE session_id IN (SELECT id FROM sessions WHERE student_id IN (SELECT student_id FROM students WHERE classroom_id = %s))', (classroom_id,))
+            cursor.execute('DELETE FROM sessions WHERE student_id IN (SELECT student_id FROM students WHERE classroom_id = %s)', (classroom_id,))
+            cursor.execute('DELETE FROM students WHERE classroom_id = %s', (classroom_id,))
+            cursor.execute('DELETE FROM classrooms WHERE id = %s', (classroom_id,))
+            conn.commit()
+        
+        for student_id in student_ids:
+            student_directory = student_dir(student_id)
+            if student_directory.exists():
+                shutil.rmtree(student_directory, ignore_errors=True)
+        return jsonify({"success": True, "message": f"Classroom deleted. {len(student_ids)} students removed."})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ TEACHER MANAGEMENT (Admin Only) ============
+@app.route("/api/teachers", methods=["GET", "POST"])
+@login_required("teacher")
+def manage_teachers():
+    is_admin = session.get("is_admin", False)
+    
+    if not is_admin:
+        return jsonify({"error": "Admin access required"}), 403
+    
+    if request.method == "POST":
+        try:
+            raw_data = request.get_data(as_text=True)
+            data = json.loads(raw_data) if raw_data else {}
+        except json.JSONDecodeError:
+            return jsonify({"error": "Invalid JSON"}), 400
+        
+        username = data.get("username", "").strip()
+        password = data.get("password", "").strip()
+        display_name = data.get("display_name", "").strip()
+        is_new_admin = data.get("is_admin", False)
+        
+        if not username or not password or not display_name:
+            return jsonify({"error": "All fields required"}), 400
+        
+        try:
+            with get_db() as conn:
+                cursor = conn.cursor()
+                password_hash = hash_password(password)
+                cursor.execute('INSERT INTO teachers (username, password_hash, display_name, is_admin) VALUES (%s, %s, %s, %s)',
+                              (username, password_hash, display_name, is_new_admin))
+                conn.commit()
+                return jsonify({"success": True, "teacher_id": cursor.lastrowid})
+        except Exception as e:
+            return jsonify({"error": f"Username already exists: {str(e)}"}), 400
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT id, username, display_name, is_admin, created_at FROM teachers')
+            teachers = []
+            for row in cursor.fetchall():
+                columns = [desc[0] for desc in cursor.description]
+                data = dict(zip(columns, row))
+                data['created_at'] = serialize_datetime(data.get('created_at'))
+                # Don't send password hashes
+                data.pop('password_hash', None)
+                teachers.append(data)
+            return jsonify({"teachers": teachers})
+    except:
+        return jsonify({"teachers": []})
+
+@app.route("/api/teachers/<teacher_id>", methods=["DELETE"])
+@login_required("teacher")
+def delete_teacher(teacher_id):
+    is_admin = session.get("is_admin", False)
+    
+    if not is_admin:
+        return jsonify({"error": "Admin access required"}), 403
+    
+    # Prevent deleting yourself
+    if str(session.get("teacher_id")) == str(teacher_id):
+        return jsonify({"error": "Cannot delete your own account"}), 400
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('DELETE FROM teachers WHERE id = %s', (teacher_id,))
+            conn.commit()
+        return jsonify({"success": True, "message": "Teacher deleted"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ STUDENT CODE VIEW ============
+@app.route("/api/student/<student_id>/code")
+@login_required("teacher")
+def student_code(student_id):
+    safe_id = sanitize_student_id(student_id)
+    directory = student_dir(safe_id)
+    if not directory.exists():
+        return jsonify({"files": [], "error": "No files found"})
+    files = []
+    for file_path in directory.iterdir():
+        if file_path.is_file() and file_path.name != "desktop.ini":
+            files.append({"name": file_path.name, "content": file_path.read_text(encoding="utf-8"),
+                         "size": file_path.stat().st_size})
+    session_data = get_or_create_session(safe_id)
+    return jsonify({"student_id": safe_id, "files": sorted(files, key=lambda f: f["name"]),
+                   "current_code": session_data.get("code", ""), "language": session_data.get("language", "python")})
+
+@app.route("/api/student/<student_id>/classroom")
+@login_required("student")
+def student_classroom(student_id):
+    safe_id = sanitize_student_id(student_id)
+    if safe_id != session.get("student_id"):
+        return jsonify({"error": "Unauthorized"}), 403
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT c.id, c.name, c.code FROM students s
+                LEFT JOIN classrooms c ON s.classroom_id = c.id WHERE s.student_id = %s''', (safe_id,))
+            row = cursor.fetchone()
+            if row and row[1]:
+                columns = [desc[0] for desc in cursor.description]
+                return jsonify({"classroom": dict(zip(columns, row))})
+            return jsonify({"classroom": None})
+    except:
+        return jsonify({"classroom": None})
+
+# ============ EXAM MODE CONTROLS ============
+@app.route("/api/exam-mode", methods=["POST"])
+@login_required("teacher")
+def toggle_exam_mode():
+    global exam_registration_locked
+    is_admin = session.get("is_admin", False)
+    
+    try:
+        raw_data = request.get_data(as_text=True)
+        data = json.loads(raw_data) if raw_data else {}
+    except json.JSONDecodeError:
+        return jsonify({"error": "Invalid JSON"}), 400
+    
+    classroom_id = data.get("classroom_id")
+    enable = data.get("enable", True)
+    lock_registration = data.get("lock_registration", False)
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if classroom_id:
+                cursor.execute('UPDATE classrooms SET exam_mode = %s, registration_locked = %s WHERE id = %s',
+                              (enable, lock_registration, classroom_id))
+            else:
+                # Global exam mode
+                cursor.execute('UPDATE classrooms SET exam_mode = %s, registration_locked = %s',
+                              (enable, lock_registration))
+            conn.commit()
+        
+        exam_registration_locked = lock_registration
+        broadcast_teacher_state(classroom_id=classroom_id)
+        return jsonify({"success": True, "exam_mode": enable, "registration_locked": lock_registration})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ BULK STUDENT IMPORT (CSV) ============
+@app.route("/api/students/import", methods=["POST"])
+@login_required("teacher")
+def import_students():
+    teacher_id = session.get("teacher_id")
+    is_admin = session.get("is_admin", False)
+    
+    if 'file' not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+    
+    file = request.files['file']
+    classroom_id = request.form.get('classroom_id')
+    
+    if not file.filename.endswith('.csv'):
+        return jsonify({"error": "Please upload a CSV file"}), 400
+    
+    try:
+        import csv
+        from io import StringIO
+        
+        content = file.read().decode('utf-8')
+        reader = csv.DictReader(StringIO(content))
+        
+        imported_count = 0
+        errors = []
+        
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            for row in reader:
+                student_id = row.get('student_id', '').strip()
+                name = row.get('name', '').strip()
+                password = row.get('password', student_id).strip()  # Default password = student_id
+                
+                if not student_id or not name:
+                    errors.append(f"Missing fields for row: {row}")
+                    continue
+                
+                try:
+                    password_hash = hash_password(password)
+                    cursor.execute('''INSERT INTO students (student_id, password_hash, name, classroom_id, is_pre_registered)
+                                     VALUES (%s, %s, %s, %s, TRUE)
+                                     ON CONFLICT (student_id) DO UPDATE SET name = %s, classroom_id = %s, is_pre_registered = TRUE''',
+                                  (student_id, password_hash, name, classroom_id, name, classroom_id))
+                    imported_count += 1
+                except Exception as e:
+                    errors.append(f"Error importing {student_id}: {str(e)}")
+            
+            conn.commit()
+        
+        return jsonify({
+            "success": True,
+            "imported": imported_count,
+            "errors": errors[:10]  # Limit error messages
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ EXPORT SUBMISSIONS (ZIP) ============
+@app.route("/api/export/submissions", methods=["POST"])
+@login_required("teacher")
+def export_submissions():
+    import zipfile
+    from io import BytesIO
+    
+    try:
+        raw_data = request.get_data(as_text=True)
+        data = json.loads(raw_data) if raw_data else {}
+    except json.JSONDecodeError:
+        return jsonify({"error": "Invalid JSON"}), 400
+    
+    classroom_id = data.get('classroom_id')
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if classroom_id:
+                cursor.execute('SELECT student_id, name FROM students WHERE classroom_id = %s', (classroom_id,))
+            else:
+                cursor.execute('SELECT student_id, name FROM students')
+            students = cursor.fetchall()
+        
+        # Create ZIP in memory
+        zip_buffer = BytesIO()
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+            for student_id, name in students:
+                student_path = student_dir(student_id)
+                if student_path.exists():
+                    for file_path in student_path.iterdir():
+                        if file_path.is_file():
+                            # Create folder structure: StudentName_StudentID/filename
+                            arcname = f"{name}_{student_id}/{file_path.name}"
+                            zip_file.write(file_path, arcname)
+        
+        zip_buffer.seek(0)
+        
+        response = make_response(zip_buffer.getvalue())
+        response.headers['Content-Type'] = 'application/zip'
+        response.headers['Content-Disposition'] = 'attachment; filename=submissions.zip'
+        return response
+        
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ CLEAR ALL ============
+@app.route("/api/clear-all", methods=["POST"])
+@login_required("teacher")
+def clear_all_students():
+    global exam_mode_active
+    exam_mode_active = False
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('DELETE FROM versions')
+            cursor.execute('DELETE FROM sessions')
+            cursor.execute('DELETE FROM students')
+            conn.commit()
+        if SUBMISSIONS_DIR.exists():
+            for item in SUBMISSIONS_DIR.iterdir():
+                if item.is_dir() and item.name.startswith("student_"):
+                    shutil.rmtree(item, ignore_errors=True)
+        broadcast_teacher_state({})
+        return jsonify({"success": True, "message": "All data cleared"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# ============ CODE EXECUTION ============
+@app.route("/run", methods=["POST"])
+@login_required("student")
+def run_code():
+    
+    try:
+        raw_data = request.get_data(as_text=True)
+        payload = json.loads(raw_data) if raw_data else {}
+    except json.JSONDecodeError:
+        return jsonify({"output": "", "error": "Invalid JSON payload"}), 400
+    
+    student_id = sanitize_student_id(payload.get("student_id", ""))
+    language = payload.get("language", "python")
+    code = payload.get("code", "")
+    
+    
+    if student_id.lower() != session.get("student_id", "").lower():
+        return jsonify({"output": "", "error": "Unauthorized"}), 403
+    if language not in SUPPORTED_LANGUAGES:
+        return jsonify({"output": "", "error": f"Unsupported language: {language}"}), 400
+    
+    session_data = get_or_create_session(student_id)
+    if session_data.get("locked"):
+        return jsonify({"output": "", "error": "Your workspace is locked by the teacher."}), 200
+    
+    try:
+        output, error, return_code = execute_code(language, code)
+    except Exception as exc:
+        return jsonify({"output": "", "error": f"Unexpected error: {str(exc)}"}), 500
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('UPDATE sessions SET status = %s, last_active = %s WHERE student_id = %s', 
+                          ('active', datetime.now(timezone.utc), student_id))
+            conn.commit()
+    except:
+        pass
+    
+    broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+    
+    result = {"output": output, "error": error, "return_code": return_code}
+    response = make_response(jsonify(result))
+    response.headers['Content-Type'] = 'application/json'
+    return response
+# ============ SocketIO Events ============
+@socketio.on("connect")
+def handle_connect():
+    print(f"Client connected: {request.sid}")
+
+@socketio.on("disconnect")
+def handle_disconnect(*args):
+    print(f"Client disconnected: {request.sid}")
+    disconnected_student_id = None
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT student_id FROM sessions WHERE active_socket_id = %s', (request.sid,))
+            row = cursor.fetchone()
+            if row:
+                disconnected_student_id = row[0]
+                cursor.execute('''UPDATE sessions SET active_socket_id = NULL, 
+                                online_status = %s WHERE active_socket_id = %s''',
+                                ('offline', request.sid))
+                cursor.execute('UPDATE students SET is_logged_in = FALSE WHERE student_id = %s', 
+                              (disconnected_student_id,))
+            else:
+                cursor.execute('UPDATE sessions SET active_socket_id = NULL WHERE active_socket_id = %s', 
+                              (request.sid,))
+            conn.commit()
+    except Exception as e:
+        print(f"Disconnect error: {e}")
+
+        
+@socketio.on("register_student")
+def register_student(data):
+    student_id = sanitize_student_id(data.get("student_id", ""))
+    if not student_id:
+        emit("server_error", {"message": "Invalid student ID."})
+        return
+    
+    join_room(student_id)
+    
+    # Track active socket and set online status
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''UPDATE sessions SET active_socket_id = %s, 
+                            online_status = %s, last_active = %s 
+                            WHERE student_id = %s''', 
+                            (request.sid, 'online', datetime.now(), student_id))
+            conn.commit()
+    except:
+        pass
+    
+    session_data = get_or_create_session(student_id)
+    student_account = get_student_account(student_id)
+    emit("student_state", serialize_student(student_id, session_data, student_account), room=student_id)
+    broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+
+@socketio.on("register_teacher")
+def register_teacher():
+    join_room(ROOM_TEACHERS)
+    
+    # Get classroom from session (set during login)
+    classroom_id = session.get("classroom_id")
+    teacher_name = session.get("teacher_name", "Teacher")
+    
+    if not classroom_id:
+        emit("teacher_state", {"students": {}, "error": "No classroom assigned"})
+        return
+    
+    # Only get students from teacher's classroom
+    students = get_all_sessions(classroom_id)
+    emit("teacher_state", teacher_payload(students, classroom_id))
+    
+    # Notify all students in this classroom who their teacher is
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT student_id FROM students WHERE classroom_id = %s', (classroom_id,))
+            student_ids = [row[0] for row in cursor.fetchall()]
+        
+        for student_id in student_ids:
+            socketio.emit("teacher_assigned", {
+                "teacher_name": teacher_name
+            }, room=student_id)
+    except:
+        pass
+
+@socketio.on("code_update")
+def on_code_update(data):
+    student_id = sanitize_student_id(data.get("student_id", ""))
+    if not student_id:
+        return
+    session_data = get_or_create_session(student_id)
+    if session_data.get("locked"):
+        emit("lock_control", {"locked": True, "message": "Locked by teacher."}, room=student_id)
+        return
+    language = data.get("language", session_data.get("language", "python"))
+    code = data.get("code", "")
+    save_current_code(student_id, language, code)
+    snapshot_requested = bool(data.get("snapshot"))
+    
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            now = datetime.now(timezone.utc)
+            if snapshot_requested:
+                cursor.execute('''UPDATE sessions SET language = %s, code = %s, status = %s, last_active = %s,
+                    last_saved = %s, last_snapshot_at = %s
+                    WHERE student_id = %s''',
+                    (language, code, 'active', now, now, now, student_id))
+            else:
+                cursor.execute('''UPDATE sessions SET language = %s, code = %s, status = %s, last_active = %s
+                    WHERE student_id = %s''',
+                    (language, code, 'active', now, student_id))
+            conn.commit()
+    except Exception as e:
+        print(f"DB update error: {e}")
+    
+    if snapshot_requested:
+        save_student_version(student_id, language, code, data.get("reason", "autosave"))
+    
+    student_account = get_student_account(student_id)
+    emit("student_state", {**serialize_student(student_id, get_or_create_session(student_id), student_account), 
+                          "snapshot_created": snapshot_requested}, room=student_id)
+    broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+
+@socketio.on("status_update")
+def on_status_update(data):
+    student_id = sanitize_student_id(data.get("student_id", ""))
+    if not student_id:
+        return
+    status = data.get("status", "idle")
+    cheating_statuses = {"tab_switched", "warning_windowed", "copy_attempt", "cut_attempt", 
+                        "paste_attempt", "shortcut_attempt", "devtools_attempt"}
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if status in cheating_statuses:
+                # Atomic increment in DB to prevent race condition
+                cursor.execute('''UPDATE sessions SET 
+                    status = %s, 
+                    last_active = %s,
+                    warning_count = warning_count + 1,
+                    locked = CASE WHEN warning_count + 1 >= 3 THEN TRUE ELSE locked END
+                    WHERE student_id = %s
+                    RETURNING warning_count, locked''', 
+                    (status, datetime.now(timezone.utc), student_id))
+            else:
+                cursor.execute('''UPDATE sessions SET status = %s, last_active = %s 
+                    WHERE student_id = %s
+                    RETURNING warning_count, locked''',
+                    (status, datetime.now(timezone.utc), student_id))
+            row = cursor.fetchone()
+            conn.commit()
+            
+            if row:
+                warning_count, locked = row
+                if locked:
+                    emit("lock_control", {"locked": True, "message": "Locked due to warnings."}, room=student_id)
+    except Exception as e:
+        print(f"Status update error: {e}")
+        return
+    
+    session_data = get_or_create_session(student_id)
+    student_account = get_student_account(student_id)
+    emit("student_state", serialize_student(student_id, session_data, student_account), room=student_id)
+    broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+
+@socketio.on("teacher_action")
+def on_teacher_action(data):
+    student_id = sanitize_student_id(data.get("student_id", ""))
+    action = data.get("action")
+    teacher_name = data.get("teacher_name", session.get("teacher_name", "Teacher"))
+    if not student_id or action not in {"lock", "unlock", "verify"}:
+        return
+    session_data = get_or_create_session(student_id)
+    locked = True if action == "lock" else False if action == "unlock" else session_data.get("locked", False)
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            if action == "verify":
+                cursor.execute('UPDATE sessions SET verified = TRUE, verified_at = %s, verified_by = %s WHERE student_id = %s', 
+                              (datetime.now(timezone.utc), teacher_name, student_id))
+                save_student_version(student_id, session_data.get("language", "python"), 
+                                   session_data.get("code", ""), "verified")
+            elif action == "unlock":
+                cursor.execute('UPDATE sessions SET locked = %s, warning_count = 0 WHERE student_id = %s', (False, student_id))
+            else:
+                cursor.execute('UPDATE sessions SET locked = %s WHERE student_id = %s', (locked, student_id))
+            conn.commit()
+    except:
+        pass
+    updated = get_or_create_session(student_id)
+    emit("lock_control", {"locked": bool(updated.get("locked")), "verified": bool(updated.get("verified")), 
+                         "message": "Locked." if updated.get("locked") else "Unlocked."}, room=student_id)
+    # Get classroom_id for this student and broadcast only to that classroom
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT classroom_id FROM students WHERE student_id = %s', (student_id,))
+            row = cursor.fetchone()
+            if row and row[0]:
+                broadcast_teacher_state(classroom_id=row[0])
+            else:
+                broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+    except:
+        broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+
+# ============ Gunicorn Entry Point ============
+def create_app():
+    return app
+
+
+# ============ ADMIN PANEL ============
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD_HASH = bcrypt.hashpw("admin123".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+@app.route('/admin/login', methods=['GET', 'POST'])
+def admin_login():
+    if request.remote_addr not in ('127.0.0.1', '::1'):
+        abort(404)
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        if username == ADMIN_USERNAME and bcrypt.checkpw(password.encode('utf-8'), ADMIN_PASSWORD_HASH.encode('utf-8')):
+            session['admin_logged_in'] = True
+            return redirect('/admin')
+        return render_template('admin.html', page='login', error="Invalid credentials")
+    return render_template('admin.html', page='login', error=None)
+
+@app.route('/admin/logout')
+def admin_logout():
+    session.pop('admin_logged_in', None)
+    return redirect('/admin/login')
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        # Block anyone not on the server machine
+        if request.remote_addr not in ('127.0.0.1', '::1'):
+            abort(404)
+        if not session.get('admin_logged_in'):
+            return redirect('/admin/login')
+        return f(*args, **kwargs)
+    return decorated
+
+@app.route('/admin')
+@admin_required
+def admin_dashboard():
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute('SELECT id, username, display_name FROM teachers')
+        teachers = cursor.fetchall()
+        cursor.execute('SELECT id, name, code FROM classrooms')
+        classrooms = cursor.fetchall()
+        cursor.execute('''SELECT s.id, s.student_id, s.name, 
+                COALESCE(c.name, 'No Classroom') as classroom_name
+                FROM students s
+                LEFT JOIN classrooms c ON s.classroom_id = c.id''')
+        students = cursor.fetchall()
+    return render_template('admin.html', page='dashboard',
+                         teachers=teachers, classrooms=classrooms, students=students)
+
+@app.route('/admin/add_teacher', methods=['POST'])
+@admin_required
+def admin_add_teacher():
+    username = request.form.get('username')
+    password = request.form.get('password')
+    display_name = request.form.get('display_name')
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            cursor.execute('INSERT INTO teachers (username, password_hash, display_name) VALUES (%s, %s, %s)',
+                         (username, hashed, display_name))
+            conn.commit()
+    except Exception as e:
+        print(f"Error adding teacher: {e}")
+    return redirect('/admin?tab=teachers')
+
+@app.route('/admin/delete_teacher/<int:teacher_id>')
+@admin_required
+def admin_delete_teacher(teacher_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('DELETE FROM teachers WHERE id = %s', (teacher_id,))
+            conn.commit()
+    except Exception as e:
+        print(f"Error deleting teacher: {e}")
+    return redirect('/admin?tab=teachers')
+
+@app.route('/admin/add_classroom', methods=['POST'])
+@admin_required
+def admin_add_classroom():
+    name = request.form.get('name')
+    code = request.form.get('code')
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('INSERT INTO classrooms (name, code) VALUES (%s, %s)',
+                         (name, code))
+            conn.commit()
+    except Exception as e:
+        print(f"Error adding classroom: {e}")
+    return redirect('/admin?tab=classrooms')
+@app.route('/admin/delete_classroom/<int:classroom_id>')
+@admin_required
+def admin_delete_classroom(classroom_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            
+            # Check if classroom has students
+            cursor.execute('SELECT COUNT(*) FROM students WHERE classroom_id = %s', (classroom_id,))
+            student_count = cursor.fetchone()[0]
+            
+            if student_count > 0:
+                # Don't delete, redirect with error message
+                return redirect(f'/admin?tab=classrooms&error=Cannot delete classroom with {student_count} students. Remove students first!')
+            
+            # Safe to delete - no students
+            cursor.execute('DELETE FROM classrooms WHERE id = %s', (classroom_id,))
+            conn.commit()
+            print(f"✅ Classroom {classroom_id} deleted")
+            
+    except Exception as e:
+        print(f"Error deleting classroom: {e}")
+    return redirect('/admin?tab=classrooms')
+
+@app.route('/admin/add_student', methods=['POST'])
+@admin_required
+def admin_add_student():
+    student_id = request.form.get('student_id')
+    password = request.form.get('password')
+    name = request.form.get('name')
+    classroom_id = request.form.get('classroom_id')
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            cursor.execute('INSERT INTO students (student_id, password_hash, name, classroom_id, is_pre_registered) VALUES (%s, %s, %s, %s, %s)',
+                         (student_id, hashed, name, classroom_id, True))
+            conn.commit()
+    except Exception as e:
+        print(f"Error adding student: {e}")
+    return redirect('/admin?tab=students')
+ 
+@app.route('/admin/delete_student/<int:student_id>')
+@admin_required
+def admin_delete_student(student_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            # Get student_id text first
+            cursor.execute('SELECT student_id FROM students WHERE id = %s', (student_id,))
+            row = cursor.fetchone()
+            if row:
+                student_id_text = row[0]
+                # Delete versions first
+                cursor.execute('''DELETE FROM versions WHERE session_id IN 
+                                (SELECT id FROM sessions WHERE student_id = %s)''', 
+                                (student_id_text,))
+                # Delete session
+                cursor.execute('DELETE FROM sessions WHERE student_id = %s', (student_id_text,))
+                # Now delete student
+                cursor.execute('DELETE FROM students WHERE id = %s', (student_id,))
+                conn.commit()
+    except Exception as e:
+        print(f"Error deleting student: {e}")
+    return redirect('/admin?tab=students')
+
+@app.route('/admin/change_password', methods=['POST'])
+@admin_required
+def admin_change_password():
+    student_id = request.form.get('student_id')
+    new_password = request.form.get('new_password')
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            hashed = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            cursor.execute('UPDATE students SET password_hash = %s WHERE student_id = %s',
+                         (hashed, student_id))
+            conn.commit()
+    except Exception as e:
+        print(f"Error changing password: {e}")
+    return redirect('/admin?tab=password')
+
+@app.route("/api/student/<student_id>/classroom")
+@login_required("student")
+def get_student_classroom(student_id):
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT c.id, c.name, c.code 
+                            FROM classrooms c
+                            JOIN students s ON s.classroom_id = c.id
+                            WHERE s.student_id = %s''', (student_id,))
+            row = cursor.fetchone()
+            if row:
+                return jsonify({
+                    "classroom": {
+                        "id": row[0],
+                        "name": row[1],
+                        "code": row[2]
+                    }
+                })
+            return jsonify({"classroom": None})
+    except Exception as e:
+        return jsonify({"classroom": None})
+
+
+@app.route("/api/teacher/run_student_code", methods=["POST"])
+@login_required("teacher")
+def teacher_run_student_code():
+
+    try:
+        raw_data = request.get_data(as_text=True)
+        payload = json.loads(raw_data) if raw_data else {}
+    except json.JSONDecodeError:
+        return jsonify({"error": "Invalid JSON"}), 400
+    
+    student_id = payload.get("student_id", "")
+    language = payload.get("language", "python")
+    code = payload.get("code", "")
+    
+    # Verify student belongs to teacher's classroom
+    classroom_id = session.get("classroom_id")
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT id FROM students WHERE LOWER(student_id) = LOWER(%s) AND classroom_id = %s',
+                          (student_id, classroom_id))
+            if not cursor.fetchone():
+                return jsonify({"error": "Unauthorized"}), 403
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    
+    if language not in SUPPORTED_LANGUAGES:
+        return jsonify({"error": f"Unsupported language: {language}"}), 400
+    
+    output, error, return_code = execute_code(language, code)
+    return jsonify({"output": output, "error": error, "return_code": return_code})
+
+@app.route('/admin/change_teacher_password', methods=['POST'])
+@admin_required
+def admin_change_teacher_password():
+    teacher_id = request.form.get('teacher_id')
+    new_password = request.form.get('new_password')
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            hashed = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            cursor.execute('UPDATE teachers SET password_hash = %s WHERE id = %s',
+                         (hashed, teacher_id))
+            conn.commit()
+    except Exception as e:
+        print(f"Error changing teacher password: {e}")
+    return redirect('/admin?tab=password')
+
+
+@app.route('/admin/edit_teacher', methods=['POST'])
+@admin_required
+def admin_edit_teacher():
+    teacher_id = request.form.get('teacher_id')
+    username = request.form.get('username', '').strip()
+    display_name = request.form.get('display_name', '').strip()
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('UPDATE teachers SET username = %s, display_name = %s WHERE id = %s',
+                          (username, display_name, teacher_id))
+            conn.commit()
+    except Exception as e:
+        print(f"Error editing teacher: {e}")
+    return redirect('/admin?tab=teachers')
+
+
+@app.route('/admin/move_student', methods=['POST'])
+@admin_required
+def admin_move_student():
+    student_id = request.form.get('student_id')
+    classroom_id = request.form.get('classroom_id')
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('UPDATE students SET classroom_id = %s WHERE id = %s',
+                          (classroom_id, student_id))
+            conn.commit()
+    except Exception as e:
+        print(f"Error moving student: {e}")
+    return redirect('/admin?tab=students')
+
+if __name__ == "__main__":
+    local_ip = get_local_ip()
+    port = int(os.getenv('FLASK_PORT', 5001))
+    
+    print("\n" + "=" * 70)
+    print("  🖥️  OFFLINE LAB MONITOR - Starting Server")
+    print("=" * 70)
+    print(f"\n  📍 Local Access:     http://127.0.0.1:{port}")
+    print(f"  📍 Network Access:   http://{local_ip}:{port}")
+    print(f"\n  👨‍🏫 Teacher Login:    teacher / teach123")
+    print(f"  👨‍🎓 Student Login:    Use pre-registered Student ID / Password")
+    print(f"\n  📁 Templates Folder: {TEMPLATE_DIR}")
+    print(f"  💾 Submissions:      {SUBMISSIONS_DIR}")
+    print("\n  ⚠️  If pages appear empty, check that templates folder has HTML files!")
+    print(f"  🧪 Test server at:   http://127.0.0.1:{port}/test")
+    print("\n" + "=" * 70)
+    print("  Press Ctrl+C to stop")
+    print("=" * 70 + "\n")
+    
+    ensure_storage()
+    socketio.run(app, host="0.0.0.0", port=port, debug=False, allow_unsafe_werkzeug=True)
+

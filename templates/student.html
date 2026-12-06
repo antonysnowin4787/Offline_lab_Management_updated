@@ -61,7 +61,7 @@
             padding: 12px 18px;
             background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-2) 100%);
             border-bottom: 2px solid rgba(59, 130, 246, 0.15);
-            animation: slideInFromTop 0.6s ease-out forwards;
+            animation: slideInFromTop 0.3s ease-out forwards;
             opacity: 0;
         }
 
@@ -70,26 +70,23 @@
             border-bottom: 0;
             color: var(--muted);
             font-size: 0.86rem;
-            animation: slideInFromBottom 0.6s ease-out forwards;
+            animation: slideInFromBottom 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.4s;
         }
 
         .brand h1 {
             margin: 0;
             font-size: 1rem;
-            animation: fadeIn 0.6s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.6s;
         }
 
         .brand p {
             margin: 3px 0 0;
             color: var(--muted);
             font-size: 0.82rem;
-            animation: fadeIn 0.6s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.6s;
         }
 
         .classroom-badge {
@@ -104,9 +101,8 @@
             font-size: 0.82rem;
             font-weight: 600;
             margin-left: 12px;
-            animation: fadeIn 0.6s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.6s;
         }
 
         .classroom-badge svg {
@@ -131,13 +127,9 @@
             flex-wrap: wrap;
         }
         .controls > * {
-            animation: slideInFromTop 0.5s ease-out forwards;
+            animation: slideInFromTop 0.3s ease-out forwards;
             opacity: 0;
         }
-        .controls > *:nth-child(1) { animation-delay: 0.7s; }
-        .controls > *:nth-child(2) { animation-delay: 0.8s; }
-        .controls > *:nth-child(3) { animation-delay: 0.9s; }
-        .controls > *:nth-child(4) { animation-delay: 1.0s; }
 
         select,
         button {
@@ -174,9 +166,8 @@
             gap: 14px;
             padding: 14px;
             align-items: stretch;
-            animation: scaleIn 0.7s ease-out forwards;
+            animation: scaleIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.2s;
         }
 
         .editor-shell,
@@ -187,9 +178,8 @@
             border-radius: 16px;
             overflow: hidden;
             box-shadow: 0 4px 15px rgba(0, 0, 0, 0.05);
-            animation: scaleIn 0.7s ease-out forwards;
+            animation: scaleIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.8s;
             transition: box-shadow 0.3s ease, border-color 0.3s ease;
         }
 
@@ -207,9 +197,8 @@
             align-items: center;
             gap: 10px;
             background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-2) 100%);
-            animation: fadeIn 0.6s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 1.0s;
         }
 
         .panel-head strong {
@@ -261,9 +250,8 @@
         .section {
             padding: 14px;
             border-bottom: 1px solid var(--line);
-            animation: fadeIn 0.6s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 1.0s;
         }
 
         .pill-row {
@@ -272,12 +260,9 @@
             flex-wrap: wrap;
         }
         .pill-row > * {
-            animation: fadeIn 0.5s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
         }
-        .pill-row > *:nth-child(1) { animation-delay: 1.2s; }
-        .pill-row > *:nth-child(2) { animation-delay: 1.3s; }
-        .pill-row > *:nth-child(3) { animation-delay: 1.4s; }
 
         .pill {
             padding: 7px 10px;
@@ -304,9 +289,8 @@
             color: #e5e7eb;
             white-space: pre-wrap;
             line-height: 1.55;
-            animation: fadeIn 0.7s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 1.5s;
         }
 
         .history {
@@ -322,9 +306,8 @@
             border-radius: 12px;
             background: var(--surface-2);
             border: 1px solid var(--line);
-            animation: fadeIn 0.7s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 1.5s;
         }
 
         .history-item strong {
@@ -340,9 +323,8 @@
         }
 
         #teacher-badge {
-            animation: fadeIn 0.6s ease-out forwards;
+            animation: fadeIn 0.3s ease-out forwards;
             opacity: 0;
-            animation-delay: 0.6s;
         }
 
         @media (max-width: 980px) {
@@ -359,17 +341,14 @@
             .topbar,
             .workspace,
             .statusbar {
-                animation: fadeIn 0.6s ease-out forwards; /* Simpler animation for smaller screens */
-                animation-delay: 0s !important;
+                animation: fadeIn 0.3s ease-out forwards; /* Simpler animation for smaller screens */
             }
             .controls > * {
-                animation: fadeIn 0.5s ease-out forwards;
-                animation-delay: 0.4s !important;
+                animation: fadeIn 0.3s ease-out forwards;
             }
             .editor-shell,
             .side-shell {
-                animation: fadeIn 0.6s ease-out forwards;
-                animation-delay: 0.6s !important;
+                animation: fadeIn 0.3s ease-out forwards;
             }
         }
     </style>
@@ -750,7 +729,6 @@
                 if (!payload.output && !payload.error) {
                     outputText = `ℹ️ No output (exit code ${payload.return_code ?? '?'})`;
                 }
-                outputText += `\n\n--- Debug Info ---\nStatus: ${response.status}\nLanguage: ${dom.languageSelect.value}\nCode length: ${code.length}`;
                 dom.terminalBody.textContent = outputText || 'Execution finished.';
             } catch (error) {
                 console.error('Execution error:', error);
@@ -1111,7 +1089,6 @@
         // ===== FIX: Set logout flag when logout link is clicked =====
         if (dom.logoutLink) {
             dom.logoutLink.addEventListener('click', (e) => {
-                console.log('Logout clicked - setting isLoggingOut flag');
                 isLoggingOut = true;
                 // Optional: Send a final status update before logout
                 if (socket) {
@@ -1211,7 +1188,6 @@
                             setCode(pendingCodeUpdate);
                             pendingCodeUpdate = null;
                         }
-                        console.log('Editor ready - user can now type');
                     }, 500);
                     
                     window.addEventListener('resize', () => {
@@ -1220,7 +1196,6 @@
                         }
                     });
                     
-                    console.log('Monaco editor created successfully');
                     setStatus('Monaco editor loaded successfully - click to start typing');
                 } catch (error) {
                     clearTimeout(monacoTimeout);
@@ -1276,7 +1251,6 @@ async function checkExamModeStatus() {
             // For now, this is a placeholder for future enhancement
         }
     } catch (err) {
-        console.log('Exam mode check:', err);
     }
 }
 checkExamModeStatus();

@@ -130,7 +130,6 @@
             margin-bottom: 8px;
             display: flex; justify-content: space-between; align-items: center;
         }
-        .activity-item.locked  { border-left: 3px solid var(--bad); }
         .activity-item.warming { border-left: 3px solid var(--warm); }
         .activity-item.active  { border-left: 3px solid var(--good); }
 
@@ -190,9 +189,8 @@
         <div class="card">
             <h3>👨‍🎓 Students</h3>
             <div class="stat-row"><span class="stat-label">Active (5 min)</span><span class="stat-value good" id="stu-active">—</span></div>
-            <div class="stat-row"><span class="stat-label">Locked</span><span class="stat-value bad" id="stu-locked">—</span></div>
             <div class="stat-row"><span class="stat-label">Verified</span><span class="stat-value good" id="stu-verified">—</span></div>
-            <div class="stat-row"><span class="stat-label">With warmings</span><span class="stat-value warm" id="stu-warmings">—</span></div>
+            <div class="stat-row"><span class="stat-label">With warnings</span><span class="stat-value warm" id="stu-warmings">—</span></div>
         </div>
 
         <div class="card">
@@ -302,9 +300,8 @@ async function loadStats() {
 
         // ── students ──
         document.getElementById('stu-active').textContent   = stats.students?.active        ?? '—';
-        document.getElementById('stu-locked').textContent   = stats.students?.locked        ?? '—';
         document.getElementById('stu-verified').textContent = stats.students?.verified      ?? '—';
-        document.getElementById('stu-warmings').textContent = stats.students?.with_warmings ?? '—';
+        document.getElementById('stu-warmings').textContent = stats.students?.with_warnings ?? '—';
 
         // ── system ──
         const cpu = stats.system?.cpu_percent        ?? 0;
@@ -331,7 +328,7 @@ async function loadStats() {
         const acts = activity.activity || [];
         document.getElementById('activity-list').innerHTML = acts.length
             ? acts.map(a => `
-                <div class="activity-item ${a.locked ? 'locked' : a.warming_count > 0 ? 'warming' : 'active'}">
+                <div class="activity-item ${a.warning_count > 0 ? 'warming' : 'active'}">
                     <div>
                         <strong>${esc(a.student_id)}</strong> — ${esc(a.name)}
                         <div style="font-size:.8rem;color:var(--muted);">
@@ -340,8 +337,7 @@ async function loadStats() {
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
                         <span class="badge ${a.status === 'active' ? 'good' : 'warm'}">${esc(a.status)}</span>
-                        ${a.locked          ? '<span class="badge bad">🔒 Locked</span>' : ''}
-                        ${a.warming_count > 0 ? `<span class="badge warm">⚠️ ${a.warming_count}</span>` : ''}
+                        ${a.warning_count > 0 ? `<span class="badge warm">⚠️ ${a.warning_count}</span>` : ''}
                     </div>
                 </div>`).join('')
             : '<p style="color:var(--muted);text-align:center;">No activity in the last 30 minutes</p>';

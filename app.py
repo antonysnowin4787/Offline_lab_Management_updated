@@ -932,9 +932,6 @@ def get_monitoring_stats():
                            (now.replace(second=0, microsecond=0) - timedelta(minutes=5),))
             active_students = cursor.fetchone()[0]
             
-            cursor.execute('SELECT COUNT(*) FROM sessions WHERE locked = TRUE')
-            locked_students = cursor.fetchone()[0]
-            
             cursor.execute('SELECT COUNT(*) FROM sessions WHERE verified = TRUE')
             verified_students = cursor.fetchone()[0]
             
@@ -985,7 +982,6 @@ def get_monitoring_stats():
             },
             "students": {
                 "active": active_students,
-                "locked": locked_students,
                 "verified": verified_students,
                 "with_warnings": warning_students
             },
@@ -1012,7 +1008,7 @@ def get_monitoring_activity():
             cutoff = datetime.now(timezone.utc) - timedelta(minutes=30)
             cursor.execute('''
                 SELECT s.student_id, s.name, c.name as classroom, 
-                       sess.status, sess.last_active, sess.locked, sess.warning_count
+                       sess.status, sess.last_active, sess.warning_count
                 FROM students s
                 JOIN sessions sess ON s.student_id = sess.student_id
                 LEFT JOIN classrooms c ON s.classroom_id = c.id
@@ -1029,8 +1025,7 @@ def get_monitoring_activity():
                     "classroom": row[2] or "Unassigned",
                     "status": row[3],
                     "last_active": serialize_datetime(row[4]),
-                    "locked": bool(row[5]),
-                    "warning_count": row[6] or 0
+                    "warning_count": row[5] or 0
                 })
             return jsonify({"activity": activity})
     except Exception as e:

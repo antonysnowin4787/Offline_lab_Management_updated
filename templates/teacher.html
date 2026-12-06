@@ -527,6 +527,7 @@
                     <h2>Live Student Feed</h2>
                     <div style="display:flex;align-items:center;gap:10px;">
                         <span>Click any student card to inspect details</span>
+                        <button id="warnings-only-btn" type="button" class="view-toggle" aria-pressed="false" title="Show only students with at least one warning">⚠️ Warnings only</button>
                         <button id="box-view-btn" type="button" class="view-toggle active">Box View</button>
                         <button id="list-view-btn" type="button" class="view-toggle">List View</button>
                     </div>
@@ -807,6 +808,7 @@
     const students = new Map();
     let selectedStudentId = null;
     let viewMode = 'box';
+    let warningsOnly = false;
     let notifications = [];
     let classrooms = [];
     let selectedClassroomId = '';
@@ -837,6 +839,7 @@
         resetBtn:               document.getElementById('reset-btn'),
         boxViewBtn:             document.getElementById('box-view-btn'),
         listViewBtn:            document.getElementById('list-view-btn'),
+        warningsOnlyBtn:        document.getElementById('warnings-only-btn'),
         clearAllBtn:            document.getElementById('clear-all-btn'),
         similarityList:         document.getElementById('similarity-list'),
         classroomSelect:        document.getElementById('classroom-select'),
@@ -1054,10 +1057,15 @@
         renderGrid();
     }
 
+    function hasWarnings(s) {
+        return (s.warning_count || 0) > 0 || VIOLATIONS.some(([key]) => (s[key] || 0) > 0);
+    }
+
     function renderGrid() {
         const allStudents = [...students.values()].sort((a, b) => a.student_id.localeCompare(b.student_id));
-        const verifiedStudents  = allStudents.filter(s => s.verified);
-        const pendingStudents   = allStudents.filter(s => !s.verified);
+        const shown = warningsOnly ? allStudents.filter(hasWarnings) : allStudents;
+        const verifiedStudents  = shown.filter(s => s.verified);
+        const pendingStudents   = shown.filter(s => !s.verified);
 
         dom.studentGrid.classList.toggle('list-view', viewMode === 'list');
         dom.studentGrid.innerHTML = '';
@@ -1077,10 +1085,16 @@
         let active = 0, warnings = 0, verifiedCount = 0;
         allStudents.forEach(s => {
             if (s.online_status === 'online') active++;
-            if ((s.warning_count || 0) > 0 || !['active', 'idle'].includes(s.status)) warnings++;
+            if (hasWarnings(s)) warnings++;   // same rule as the Warnings only filter
             if (s.verified) verifiedCount++;
         });
 
+        if (warningsOnly && !shown.length) {
+            const none = document.createElement('div');
+            none.className = 'student-card';
+            none.innerHTML = '<div class="preview">No student has any warnings. 🎉</div>';
+            dom.studentGrid.appendChild(none);
+        }
         if (verifiedStudents.length) {
             dom.studentGrid.appendChild(renderSectionHeader('✅ Verified Students'));
             verifiedStudents.forEach(s => dom.studentGrid.appendChild(renderStudentCard(s)));
@@ -1323,7 +1337,6 @@
         if (!studentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
 
         const teacherName = '{{ teacher_name }}';
-        console.log(`Teacher action: ${action} → ${studentId}`);
 
         socket.emit('teacher_action', { student_id: studentId, action, teacher_name: teacherName });
 
@@ -1511,6 +1524,12 @@
 
     dom.boxViewBtn.addEventListener('click', () => setViewMode('box'));
     dom.listViewBtn.addEventListener('click', () => setViewMode('list'));
+    dom.warningsOnlyBtn.addEventListener('click', () => {
+        warningsOnly = !warningsOnly;
+        dom.warningsOnlyBtn.classList.toggle('active', warningsOnly);
+        dom.warningsOnlyBtn.setAttribute('aria-pressed', String(warningsOnly));
+        renderGrid();
+    });
 
     dom.inspectModalClose.addEventListener('click', closeInspectModal);
     dom.inspectModalOverlay.addEventListener('click', (e) => { if (e.target === dom.inspectModalOverlay) closeInspectModal(); });

@@ -9,6 +9,28 @@ checks it, sends messages, and is told when something looks suspicious.
 
 `Python` · `Flask` · `Flask-SocketIO` · `PostgreSQL` · `Monaco editor` · `Windows Job Objects`
 
+![Teacher dashboard: live code of every student, warning counts, version history and the selected student's last run](docs/screenshots/teacher-dashboard.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/student-workspace.png" alt="Student workspace in dark mode: code, program input and output, with a teacher announcement on screen"></td>
+    <td width="50%"><img src="docs/screenshots/login.png" alt="Login page for students and teachers"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Student workspace</b>: run with input, see the output; the teacher's announcement pops up</td>
+    <td align="center"><b>Login</b>: students and teachers sign in with a classroom code</td>
+  </tr>
+</table>
+
+<details>
+<summary>Teacher dashboard in dark mode</summary>
+
+![Teacher dashboard in dark mode, a student with a paste attempt selected](docs/screenshots/teacher-dashboard-dark.png)
+
+</details>
+
+<sub>Screenshots use a demo classroom with made-up names.</sub>
+
 ---
 
 ## Why
@@ -283,7 +305,7 @@ static/css, static/js  light/dark theme and interactive background
 static/lib/            locally installed JS libraries (socket.io-client, monaco-editor)
 tools/                 setup_runner.ps1 (restricted account), rotate_db_password.py
 tests/                 automated tests; tests/load/ the load test
-docs/                  project history
+docs/                  screenshots and project history
 ```
 
 ## Known limitations

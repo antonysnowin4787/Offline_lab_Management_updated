@@ -14,15 +14,15 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background: #f5f7fa;
-            color: #333;
+            background: var(--surface-2);
+            color: var(--text);
             overflow-y: auto;
             overflow-x: hidden;
         }
         
         /* NAV */
         .navbar {
-            background: white;
+            background: var(--surface);
             padding: 15px 30px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.08);
             display: flex;
@@ -30,7 +30,7 @@
             align-items: center;
             animation: fadeInUp 0.5s ease-out forwards;
         }
-        .navbar h1 { font-size: 20px; color: #2c3e50; }
+        .navbar h1 { font-size: 20px; color: var(--text); }
         .navbar a { color: #e74c3c; text-decoration: none; font-size: 14px; font-weight: 600; }
         .navbar a:hover { text-decoration: underline; }
         
@@ -48,7 +48,7 @@
         
         /* CARDS */
         .card {
-            background: white;
+            background: var(--surface);
             border-radius: 12px;
             padding: 24px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.06);
@@ -59,7 +59,7 @@
         .card:nth-child(1) { animation-delay: 0.3s; }
         .card:nth-child(2) { animation-delay: 0.4s; }
         .card:hover { box-shadow: 0 8px 25px rgba(0,0,0,0.1); transform: translateY(-2px); }
-        .card h2 { font-size: 16px; color: #2c3e50; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 2px solid #f0f0f0; }
+        .card h2 { font-size: 16px; color: var(--text); margin-bottom: 16px; padding-bottom: 10px; border-bottom: 2px solid #f0f0f0; }
         
         /* STATS */
         .stats {
@@ -69,7 +69,7 @@
             margin-bottom: 24px;
         }
         .stat {
-            background: white;
+            background: var(--surface);
             border-radius: 12px;
             padding: 20px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.06);
@@ -82,12 +82,12 @@
         .stat:nth-child(2) { animation-delay: 0.3s; }
         .stat:nth-child(3) { animation-delay: 0.4s; }
         .stat:hover { box-shadow: 0 8px 25px rgba(0,0,0,0.1); transform: translateY(-2px); }
-        .stat h3 { font-size: 13px; color: #888; margin-bottom: 8px; }
-        .stat p { font-size: 32px; font-weight: 700; color: #2c3e50; }
+        .stat h3 { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+        .stat p { font-size: 32px; font-weight: 700; color: var(--text); }
         
         /* FORMS */
         .form-group { margin-bottom: 12px; }
-        .form-group label { display: block; font-size: 13px; color: #666; margin-bottom: 4px; }
+        .form-group label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
         .form-group input, .form-group select {
             width: 100%;
             padding: 9px 12px;
@@ -116,14 +116,14 @@
         
         /* TABLE */
         table { width: 100%; border-collapse: collapse; font-size: 14px; }
-        th { text-align: left; padding: 10px 12px; background: #f8f9fa; color: #666; font-size: 13px; }
+        th { text-align: left; padding: 10px 12px; background: var(--surface-2); color: var(--muted); font-size: 13px; }
         td { padding: 10px 12px; border-top: 1px solid #f0f0f0; }
-        tr:hover td { background: #fafafa; }
+        tr:hover td { background: var(--surface-2); }
 
         /* LOGIN */
         .login-wrapper { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
         .login-card {
-            background: white;
+            background: var(--surface);
             padding: 40px;
             border-radius: 16px;
             box-shadow: 0 4px 20px rgba(0,0,0,0.1);
@@ -131,9 +131,9 @@
             max-width: 380px;
             animation: fadeInUp 0.6s ease-out forwards;
         }
-        .login-card h1 { text-align: center; margin-bottom: 8px; color: #2c3e50; }
-        .login-card p { text-align: center; color: #888; font-size: 14px; margin-bottom: 24px; }
-        .error { background: #ffeaea; color: #e74c3c; padding: 10px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; }
+        .login-card h1 { text-align: center; margin-bottom: 8px; color: var(--text); }
+        .login-card p { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+        .error { background: rgba(239, 68, 68, 0.12); color: #e74c3c; padding: 10px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; }
 
         /* TABS */
         .tabs {
@@ -151,10 +151,10 @@
             font-size: 14px;
             font-weight: 500;
             border: 1px solid #e0e0e0;
-            background: white;
+            background: var(--surface);
             transition: all 0.2s;
         }
-        .tab:hover { background: #f0f4ff; border-color: #3498db; }
+        .tab:hover { background: var(--surface-2); border-color: #3498db; }
         .tab.active { background: #3498db; color: white; border-color: #3498db; }
 
         .section { display: none; }
@@ -166,6 +166,8 @@
             animation: fadeInUp 0.4s ease-out forwards;
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
 <body>
 
@@ -265,7 +267,7 @@
 
     <!-- Edit Teacher Modal -->
     <div id="edit-teacher-modal" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.5);z-index:9999;justify-content:center;align-items:center;">
-        <div style="background:white;border-radius:16px;padding:28px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
+        <div style="background:var(--surface);border-radius:16px;padding:28px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
             <h3 style="margin:0 0 20px;">Edit Teacher</h3>
             <form method="POST" action="/admin/edit_teacher">
                 <input type="hidden" name="teacher_id" id="edit-teacher-id">
@@ -403,14 +405,14 @@
     </div>
     <!-- Move Student Modal -->
     <div id="move-student-modal" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.5);z-index:9999;justify-content:center;align-items:center;">
-        <div style="background:white;border-radius:16px;padding:28px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
+        <div style="background:var(--surface);border-radius:16px;padding:28px;width:100%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,0.2);">
             <h3 style="margin:0 0 8px;">Move Student</h3>
-            <p id="move-student-name" style="color:#6b7280;margin:0 0 20px;font-size:0.9rem;"></p>
+            <p id="move-student-name" style="color:var(--muted);margin:0 0 20px;font-size:0.9rem;"></p>
             <form method="POST" action="/admin/move_student">
                 <input type="hidden" name="student_id" id="move-student-id">
                 <div class="form-group">
                     <label>Move to Classroom</label>
-                    <select name="classroom_id" required style="width:100%;padding:10px;border-radius:8px;border:1.5px solid #d1d5db;">
+                    <select name="classroom_id" required style="width:100%;padding:10px;border-radius:8px;border:1.5px solid var(--line);">
                         <option value="">Select Classroom</option>
                         {% for c in classrooms %}
                         <option value="{{ c[0] }}">{{ c[1] }} ({{ c[2] }})</option>

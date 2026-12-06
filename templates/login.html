@@ -12,11 +12,8 @@
         }
 
         :root {
-            --bg: #f8fafc;
-            --panel: rgba(255, 255, 255, 0.98);
-            --line: rgba(229, 231, 235, 0.8);
-            --text: #1f2937;
-            --muted: #6b7280;
+            --bg: var(--surface-solid);
+            --panel: var(--surface);
             --good: #10b981;
             --warn: #f59e0b;
             --bad: #ef4444;
@@ -33,7 +30,7 @@
             background:
                 radial-gradient(circle at top left, rgba(16, 185, 129, 0.08), transparent 24%),
                 radial-gradient(circle at top right, rgba(245, 158, 11, 0.08), transparent 22%),
-                linear-gradient(135deg, #f9fafb 0%, #f3f4f6 52%, #fffbeb 100%);
+                linear-gradient(135deg, var(--surface-2) 0%, var(--surface-2) 52%, var(--surface-2) 100%);
             color: var(--text);
             display: grid;
             place-items: center;
@@ -50,14 +47,14 @@
             opacity: 0;
         }
         .hero {
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 249, 255, 0.95) 100%);
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             border: 2px solid rgba(59, 130, 246, 0.15);
             border-radius: 24px;
             box-shadow: 0 28px 70px rgba(59, 130, 246, 0.1);
             backdrop-filter: blur(10px);
         }
         .card {
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.95) 100%);
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             border: 2px solid rgba(139, 92, 246, 0.15);
             border-radius: 24px;
             box-shadow: 0 28px 70px rgba(139, 92, 246, 0.1);
@@ -69,7 +66,7 @@
             padding: 5px 9px;
             border-radius: 999px;
             background: rgba(16, 185, 129, 0.12);
-            color: #059669;
+            color: var(--ink-green-2);
             text-transform: uppercase;
             font-size: 0.6rem;
             font-weight: 700;
@@ -145,13 +142,13 @@
             border-radius: 11px;
             background: rgba(239, 68, 68, 0.12);
             border: 1px solid rgba(239, 68, 68, 0.3);
-            color: #dc2626;
+            color: var(--ink-red);
             font-size: 0.75rem;
         }
         .form-card {
             padding: 14px;
             border-radius: 14px;
-            background: linear-gradient(135deg, rgba(248, 250, 252, 0.9), rgba(240, 249, 255, 0.8));
+            background: linear-gradient(135deg, var(--surface-2), var(--surface-2));
             border: 1.5px solid rgba(59, 130, 246, 0.2);
             animation: fadeInUp 0.5s ease-out forwards;
             opacity: 0;
@@ -164,7 +161,7 @@
             transform: translateY(-2px);
         }
         .form-card:nth-child(2) {
-            background: linear-gradient(135deg, rgba(248, 250, 252, 0.9), rgba(245, 245, 244, 0.8));
+            background: linear-gradient(135deg, var(--surface-2), var(--surface-2));
             border-color: rgba(139, 92, 246, 0.2);
         }
         .forms-grid {
@@ -195,8 +192,8 @@
             padding: 9px 11px;
             margin-bottom: 11px;
             border-radius: 11px;
-            border: 1px solid rgba(209, 213, 219, 0.6);
-            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid var(--line);
+            background: var(--surface);
             color: var(--text);
             font-size: 0.75rem;
         }
@@ -207,7 +204,7 @@
         input::placeholder {
             font-size: 0.7rem;
             text-transform: none;
-            color: #9ca3af;
+            color: var(--muted);
         }
         input:focus {
             outline: none;
@@ -255,7 +252,7 @@
             border-radius: 11px;
             background: linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(245, 158, 11, 0.08));
             border: 1.5px solid rgba(239, 68, 68, 0.25);
-            color: #7f1d1d;
+            color: var(--ink-red);
             font-size: 0.65rem;
             font-weight: 500;
             line-height: 1.35;
@@ -267,7 +264,7 @@
             border-radius: 9px;
             background: rgba(59, 130, 246, 0.08);
             border: 1px solid rgba(59, 130, 246, 0.2);
-            color: #1e40af;
+            color: var(--ink-blue);
             font-size: 0.7rem;
             font-weight: 500;
             line-height: 1.35;
@@ -277,6 +274,8 @@
             .forms-grid { grid-template-columns: 1fr; }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
 <body>
     <div class="shell">
@@ -328,7 +327,7 @@
                     <input id="student-password" name="password" type="password" placeholder="Enter your lab password" required>
                     <label for="classroom-code">Classroom Code</label>
                     <input id="classroom-code" name="classroom_code" type="text" placeholder="Example: CS101A" maxlength="10" required>
-                        <br><strong style="color:#b45309;font-size:0.65rem;">⚠️ During exams, only pre-registered students can log in.</strong>
+                        <br><strong style="color:var(--ink-amber);font-size:0.65rem;">⚠️ During exams, only pre-registered students can log in.</strong>
                     </div>
                     <button class="submit student-submit" type="submit">Open Student Portal</button>
                     <div class="helper">

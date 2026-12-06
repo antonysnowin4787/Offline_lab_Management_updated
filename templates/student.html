@@ -5,15 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Student Workspace | {{ student_id }}</title>
     <script src="/static/lib/node_modules/socket.io-client/dist/socket.io.min.js"></script>
-    <script src="https://unpkg.com/monaco-editor@0.45.0/min/vs/loader.js"></script>
+    <script src="{{ url_for('static', filename='lib/node_modules/monaco-editor/min/vs') }}/loader.js"></script>
     <style>
         :root {
-            --bg: #ffffff;
-            --panel: #f3f4f6;
-            --panel-2: #e5e7eb;
-            --line: rgba(209, 213, 219, 0.6);
-            --text: #1f2937;
-            --muted: #6b7280;
+            --bg: var(--surface-solid);
+            --panel: var(--surface);
+            --panel-2: var(--surface-hover);
             --good: #10b981;
             --warn: #f59e0b;
             --bad: #ef4444;
@@ -27,7 +24,7 @@
             min-height: 100vh;
             display: grid;
             grid-template-rows: auto 1fr auto;
-            background: linear-gradient(180deg, #ffffff 0%, #f9fafb 100%);
+            background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
             color: var(--text);
             font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
             overflow-y: auto;
@@ -62,7 +59,7 @@
             justify-content: space-between;
             gap: 16px;
             padding: 12px 18px;
-            background: linear-gradient(90deg, rgba(248, 250, 252, 0.95) 0%, rgba(240, 249, 255, 0.9) 100%);
+            background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-2) 100%);
             border-bottom: 2px solid rgba(59, 130, 246, 0.15);
             animation: slideInFromTop 0.6s ease-out forwards;
             opacity: 0;
@@ -103,7 +100,7 @@
             border-radius: 999px;
             background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(139, 92, 246, 0.1));
             border: 1.5px solid rgba(59, 130, 246, 0.3);
-            color: #1e40af;
+            color: var(--ink-blue);
             font-size: 0.82rem;
             font-weight: 600;
             margin-left: 12px;
@@ -121,7 +118,7 @@
         .classroom-badge.no-class {
             background: linear-gradient(135deg, rgba(107, 114, 128, 0.15), rgba(75, 85, 99, 0.1));
             border-color: rgba(107, 114, 128, 0.3);
-            color: #4b5563;
+            color: var(--text-2);
         }
 
         .classroom-badge svg.no-class {
@@ -149,13 +146,13 @@
             padding: 10px 14px;
             font-weight: 700;
             cursor: pointer;
-            background: linear-gradient(135deg, rgba(243, 244, 246, 0.9), rgba(240, 249, 255, 0.8));
+            background: linear-gradient(135deg, var(--surface-2), var(--surface-2));
             color: var(--text);
             transition: all 0.2s ease;
         }
         select:hover,
         button:hover {
-            background: linear-gradient(135deg, rgba(230, 236, 248, 0.9), rgba(224, 242, 254, 0.8));
+            background: linear-gradient(135deg, var(--surface-hover), var(--surface-hover));
             border-color: rgba(59, 130, 246, 0.4);
         }
 
@@ -185,7 +182,7 @@
         .editor-shell,
         .side-shell {
             min-height: 0;
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(248, 250, 252, 0.9) 100%);
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             border: 2px solid rgba(59, 130, 246, 0.15);
             border-radius: 16px;
             overflow: hidden;
@@ -209,7 +206,7 @@
             justify-content: space-between;
             align-items: center;
             gap: 10px;
-            background: linear-gradient(90deg, rgba(243, 244, 246, 0.9) 0%, rgba(245, 245, 244, 0.85) 100%);
+            background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-2) 100%);
             animation: fadeIn 0.6s ease-out forwards;
             opacity: 0;
             animation-delay: 1.0s;
@@ -249,8 +246,8 @@
             outline: none;
             resize: none;
             padding: 18px;
-            background: #ffffff;
-            color: #1f2937;
+            background: var(--surface);
+            color: var(--text);
             font-family: Consolas, "Courier New", monospace;
             font-size: 15px;
             line-height: 1.55;
@@ -285,15 +282,15 @@
         .pill {
             padding: 7px 10px;
             border-radius: 999px;
-            background: rgba(243, 244, 246, 0.9);
-            border: 1px solid rgba(209, 213, 219, 0.5);
+            background: var(--surface-2);
+            border: 1px solid var(--line);
             color: var(--muted);
             font-size: 0.8rem;
         }
 
-        .good { color: #065f46; background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(34, 197, 94, 0.1)); border-color: rgba(16, 185, 129, 0.3); }
-        .warn { color: #92400e; background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); border-color: rgba(245, 158, 11, 0.3); }
-        .bad { color: #7f1d1d; background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); border-color: rgba(239, 68, 68, 0.3); }
+        .good { color: var(--ink-green); background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(34, 197, 94, 0.1)); border-color: rgba(16, 185, 129, 0.3); }
+        .warn { color: var(--ink-amber); background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); border-color: rgba(245, 158, 11, 0.3); }
+        .bad { color: var(--ink-red); background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); border-color: rgba(239, 68, 68, 0.3); }
 
         #terminal-body {
             min-height: 220px;
@@ -323,8 +320,8 @@
         .history-item {
             padding: 10px 12px;
             border-radius: 12px;
-            background: rgba(243, 244, 246, 0.9);
-            border: 1px solid rgba(209, 213, 219, 0.6);
+            background: var(--surface-2);
+            border: 1px solid var(--line);
             animation: fadeIn 0.7s ease-out forwards;
             opacity: 0;
             animation-delay: 1.5s;
@@ -376,6 +373,8 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
 <body>
     <header class="topbar">
@@ -389,12 +388,12 @@
                     </svg>
                     <span id="classroom-text">No Classroom Assigned</span>
                 </span>
-                <span id="teacher-badge" style="display:none;margin-left:10px;background:rgba(139,92,246,0.12);color:#6d28d9;padding:4px 10px;border-radius:999px;font-size:0.75rem;font-weight:600;">
+                <span id="teacher-badge" style="display:none;margin-left:10px;background:rgba(139,92,246,0.12);color:var(--ink-purple);padding:4px 10px;border-radius:999px;font-size:0.75rem;font-weight:600;">
                     👨‍🏫 <span id="teacher-name-text">Loading...</span>
                 </span>
             </p>
         </div>
-        <div id="exam-mode-notice" style="display:none;padding:6px 12px;border-radius:999px;background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.3);color:#b45309;font-size:0.75rem;font-weight:700;">
+        <div id="exam-mode-notice" style="display:none;padding:6px 12px;border-radius:999px;background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.3);color:var(--ink-amber);font-size:0.75rem;font-weight:700;">
     🔒 Exam Mode Active
 </div>
 
@@ -934,15 +933,15 @@
                     + 'justify-content:center;background:rgba(15,23,42,0.55);padding:24px;'
                     + 'font-family:"Segoe UI",Tahoma,sans-serif;';
                 el.innerHTML = `
-                    <div role="alertdialog" aria-labelledby="ann-title" style="background:#fff;color:#111827;
+                    <div role="alertdialog" aria-labelledby="ann-title" style="background:var(--surface);color:var(--text);
                         max-width:560px;width:100%;border-radius:18px;padding:24px 26px;
                         box-shadow:0 24px 60px rgba(0,0,0,0.35);border-top:6px solid #3b82f6;">
                         <div id="ann-title" style="font-size:1.15rem;font-weight:700;margin-bottom:4px;"></div>
-                        <div id="ann-meta" style="font-size:0.82rem;color:#6b7280;margin-bottom:14px;"></div>
+                        <div id="ann-meta" style="font-size:0.82rem;color:var(--muted);margin-bottom:14px;"></div>
                         <div id="ann-message" style="font-size:1.05rem;line-height:1.55;white-space:pre-wrap;
                             word-break:break-word;max-height:50vh;overflow:auto;"></div>
                         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;">
-                            <span id="ann-more" style="font-size:0.82rem;color:#6b7280;"></span>
+                            <span id="ann-more" style="font-size:0.82rem;color:var(--muted);"></span>
                             <button id="ann-ok" type="button" style="padding:10px 26px;font-size:1rem;font-weight:700;
                                 border:0;border-radius:12px;background:#3b82f6;color:#fff;cursor:pointer;">Got it</button>
                         </div>
@@ -1143,15 +1142,18 @@
         }, 10000);
 
         if (typeof require === 'function') {
-            require.config({ paths: { vs: 'https://unpkg.com/monaco-editor@0.45.0/min/vs' } });
+            require.config({ paths: { vs: '{{ url_for('static', filename='lib/node_modules/monaco-editor/min/vs') }}' } });
             require(['vs/editor/editor.main'], function() {
                 clearTimeout(monacoTimeout);
                 monacoLoaded = true;
+                window.addEventListener('themechange', function(e) {
+                    monaco.editor.setTheme(e.detail.theme === 'dark' ? 'vs-dark' : 'vs');
+                });
                 try {
                     editor = monaco.editor.create(dom.editorContainer, {
                         value: dom.fallbackEditor.value,
                         language: monacoLanguage(initialStudent.language || 'python'),
-                        theme: 'vs',
+                        theme: (window.labTheme && labTheme.get() === 'dark') ? 'vs-dark' : 'vs',
                         automaticLayout: true,
                         fontSize: 15,
                         minimap: { enabled: false },

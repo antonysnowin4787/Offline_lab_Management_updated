@@ -7,13 +7,10 @@
     <script src="/static/lib/node_modules/socket.io-client/dist/socket.io.min.js"></script>
     <style>
         :root {
-            --bg: #ffffff;
-            --bg-2: #f3f4f6;
-            --panel: rgba(255, 255, 255, 0.95);
-            --panel-soft: rgba(243, 244, 246, 0.8);
-            --line: rgba(209, 213, 219, 0.6);
-            --text: #1f2937;
-            --muted: #6b7280;
+            --bg: var(--surface-solid);
+            --bg-2: var(--surface-2);
+            --panel: var(--surface);
+            --panel-soft: var(--surface-2);
             --good: #10b981;
             --warn: #f59e0b;
             --bad: #ef4444;
@@ -30,7 +27,7 @@
             background:
                 radial-gradient(circle at top right, rgba(59, 130, 246, 0.1), transparent 22%),
                 radial-gradient(circle at top left, rgba(16, 185, 129, 0.1), transparent 20%),
-                linear-gradient(180deg, #ffffff 0%, #f3f4f6 50%, #fffbeb 100%);
+                linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface-2) 100%);
         }
 
         .page { padding: 20px; display: grid; gap: 18px; }
@@ -41,7 +38,7 @@
         .detail-shell,
         .alert-item,
         .roster-item {
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.97) 0%, rgba(248, 250, 252, 0.9) 100%);
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             border: 2px solid rgba(139, 92, 246, 0.15);
             border-radius: 20px;
             box-shadow: 0 24px 60px rgba(139, 92, 246, 0.08);
@@ -73,7 +70,7 @@
 }
 
         .headline h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1; }
-        .headline p { margin: 12px 0 0; color: #4b5563; line-height: 1.6; max-width: 62ch; font-weight: 500; }
+        .headline p { margin: 12px 0 0; color: var(--text-2); line-height: 1.6; max-width: 62ch; font-weight: 500; }
 
         .top-actions {
             margin-top: 14px;
@@ -90,22 +87,22 @@
             gap: 8px;
             padding: 8px 12px;
             border-radius: 999px;
-            background: rgba(229, 231, 235, 0.9);
+            background: var(--surface-hover);
             border: 1.5px solid rgba(156, 163, 175, 0.4);
-            color: #374151;
+            color: var(--text-2);
             font-size: 0.82rem;
             font-weight: 500;
         }
 
-        .chip.good { color: #047857; background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15)); border-color: rgba(16, 185, 129, 0.5); }
-        .chip.warn { color: #b45309; background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 146, 60, 0.15)); border-color: rgba(245, 158, 11, 0.5); }
-        .chip.bad  { color: #991b1b; background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15)); border-color: rgba(239, 68, 68, 0.5); }
+        .chip.good { color: var(--ink-green); background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15)); border-color: rgba(16, 185, 129, 0.5); }
+        .chip.warn { color: var(--ink-amber); background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 146, 60, 0.15)); border-color: rgba(245, 158, 11, 0.5); }
+        .chip.bad  { color: var(--ink-red); background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15)); border-color: rgba(239, 68, 68, 0.5); }
 
         .btn-danger-small {
             padding: 8px 14px; border-radius: 999px;
             border: 1.5px solid rgba(239, 68, 68, 0.5);
             background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15));
-            color: #991b1b; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+            color: var(--ink-red); font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
         }
         .btn-danger-small:hover { background: linear-gradient(135deg, rgba(239, 68, 68, 0.35), rgba(249, 115, 22, 0.25)); }
 
@@ -113,7 +110,7 @@
             padding: 8px 14px; border-radius: 999px;
             border: 1.5px solid rgba(59, 130, 246, 0.5);
             background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(37, 99, 235, 0.15));
-            color: #1e40af; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+            color: var(--ink-blue); font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
             text-decoration: none; display: inline-block;
         }
         .btn-monitor:hover { background: linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(37, 99, 235, 0.25)); transform: translateY(-1px); }
@@ -121,10 +118,10 @@
         .view-toggle {
             padding: 8px 14px; border-radius: 999px;
             border: 1px solid var(--line);
-            background: rgba(243, 244, 246, 0.8);
+            background: var(--surface-2);
             color: var(--text); font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
         }
-        .view-toggle.active { background: rgba(59, 130, 246, 0.12); color: #1e40af; border-color: rgba(59, 130, 246, 0.3); }
+        .view-toggle.active { background: rgba(59, 130, 246, 0.12); color: var(--ink-blue); border-color: rgba(59, 130, 246, 0.3); }
 
         .student-grid.list-view { grid-template-columns: 1fr; }
         .student-card.list-item { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; }
@@ -133,20 +130,20 @@
         .student-section-header {
             grid-column: 1 / -1; padding: 14px 18px; border-radius: 16px;
             border: 1px solid rgba(59, 130, 246, 0.2);
-            background: rgba(59, 130, 246, 0.08); color: #1e40af; font-weight: 700; font-size: 0.96rem;
+            background: rgba(59, 130, 246, 0.08); color: var(--ink-blue); font-weight: 700; font-size: 0.96rem;
         }
 
-        .logout { color: #374151; text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+        .logout { color: var(--text-2); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
 
         .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 
         .stat {
             padding: 16px; border-radius: 18px;
-            background: rgba(243, 244, 246, 0.95);
+            background: var(--surface-2);
             border: 1.5px solid rgba(156, 163, 175, 0.3);
         }
-        .stat span { display: block; color: #4b5563; font-size: 0.82rem; font-weight: 500; }
-        .stat strong { display: block; margin-top: 6px; font-size: 1.9rem; color: #111827; }
+        .stat span { display: block; color: var(--text-2); font-size: 0.82rem; font-weight: 500; }
+        .stat strong { display: block; margin-top: 6px; font-size: 1.9rem; color: var(--text); }
 
         .layout { display: grid; grid-template-columns: minmax(0, 1.4fr) 420px; gap: 18px; }
         .left-stack, .right-stack { display: grid; gap: 18px; align-content: start; }
@@ -165,22 +162,22 @@
         .announce-seen.all { color: var(--good); font-weight: 600; }
         .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
         .panel-header h2 { margin: 0; font-size: 1.02rem; }
-        .panel-header span { color: #4b5563; font-size: 0.84rem; font-weight: 500; }
+        .panel-header span { color: var(--text-2); font-size: 0.84rem; font-weight: 500; }
 
         .overview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
         .alert-list, .roster-list, .meta-grid, .similarity-list, .version-list { display: grid; gap: 10px; }
 
         .alert-item, .roster-item {
             padding: 12px 14px;
-            background: rgba(243, 244, 246, 0.95);
+            background: var(--surface-2);
             border-left: 3px solid rgba(59, 130, 246, 0.4);
         }
 
         .alert-item strong, .roster-item strong, .meta-item strong, .similarity-item strong, .version-item strong {
-            display: block; font-size: 0.88rem; color: #111827;
+            display: block; font-size: 0.88rem; color: var(--text);
         }
         .alert-item span, .roster-item span, .meta-item span, .similarity-item span, .version-item span {
-            display: block; margin-top: 4px; color: #4b5563; font-size: 0.79rem; line-height: 1.5;
+            display: block; margin-top: 4px; color: var(--text-2); font-size: 0.79rem; line-height: 1.5;
         }
 
         .student-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
@@ -209,18 +206,18 @@
 
         .student-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
         .student-head h3 { margin: 0; font-size: 1rem; }
-        .student-head p { margin: 5px 0 0; color: #4b5563; font-size: 0.78rem; line-height: 1.45; font-weight: 500; }
+        .student-head p { margin: 5px 0 0; color: var(--text-2); font-size: 0.78rem; line-height: 1.45; font-weight: 500; }
 
         .badge-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 
         .badge {
             padding: 6px 9px; border-radius: 999px; font-size: 0.76rem;
-            background: rgba(229, 231, 235, 0.9);
-            border: 1px solid rgba(156, 163, 175, 0.4); color: #374151; font-weight: 500;
+            background: var(--surface-hover);
+            border: 1px solid rgba(156, 163, 175, 0.4); color: var(--text-2); font-weight: 500;
         }
-        .badge.good { color: #047857; background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15)); border-color: rgba(16, 185, 129, 0.5); }
-        .badge.warn { color: #b45309; background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 146, 60, 0.15)); border-color: rgba(245, 158, 11, 0.5); }
-        .badge.bad  { color: #991b1b; background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15)); border-color: rgba(239, 68, 68, 0.5); }
+        .badge.good { color: var(--ink-green); background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15)); border-color: rgba(16, 185, 129, 0.5); }
+        .badge.warn { color: var(--ink-amber); background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(251, 146, 60, 0.15)); border-color: rgba(245, 158, 11, 0.5); }
+        .badge.bad  { color: var(--ink-red); background: linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(249, 115, 22, 0.15)); border-color: rgba(239, 68, 68, 0.5); }
 
         .preview {
             min-height: 124px; max-height: 124px; overflow: auto; padding: 12px; border-radius: 14px;
@@ -234,10 +231,10 @@
         button {
             border: 1.5px solid rgba(139, 92, 246, 0.2); border-radius: 12px; padding: 10px 12px;
             font-size: 0.82rem; font-weight: 700; cursor: pointer;
-            background: linear-gradient(135deg, rgba(243, 244, 246, 0.9), rgba(240, 249, 255, 0.8));
+            background: linear-gradient(135deg, var(--surface-2), var(--surface-2));
             color: var(--text); transition: all 0.2s ease;
         }
-        button:hover { background: linear-gradient(135deg, rgba(230, 236, 248, 0.9), rgba(224, 242, 254, 0.8)); border-color: rgba(59, 130, 246, 0.3); }
+        button:hover { background: linear-gradient(135deg, var(--surface-hover), var(--surface-hover)); border-color: rgba(59, 130, 246, 0.3); }
 
         .btn-primary {
             background: linear-gradient(90deg, #10b981 0%, #059669 100%);
@@ -246,8 +243,8 @@
         .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4); }
         .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
 
-        .btn-danger { color: #991b1b; border-color: rgba(239, 68, 68, 0.5); background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); }
-        .btn-warn   { color: #b45309; border-color: rgba(245, 158, 11, 0.5); background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); }
+        .btn-danger { color: var(--ink-red); border-color: rgba(239, 68, 68, 0.5); background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); }
+        .btn-warn   { color: var(--ink-amber); border-color: rgba(245, 158, 11, 0.5); background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); }
 
         .detail-shell {
             min-height: 760px;
@@ -258,7 +255,7 @@
 
         .detail-head, .detail-meta { padding: 16px; border-bottom: 1px solid var(--line); }
         .detail-head h2, .detail-meta h3 { margin: 0; font-size: 1rem; }
-        .detail-head p, .detail-meta p { margin: 8px 0 0; color: #4b5563; font-size: 0.84rem; line-height: 1.5; font-weight: 500; }
+        .detail-head p, .detail-meta p { margin: 8px 0 0; color: var(--text-2); font-size: 0.84rem; line-height: 1.5; font-weight: 500; }
 
         .detail-code {
             min-height: 280px; overflow: auto; padding: 16px; background: #1f2937;
@@ -274,7 +271,7 @@
 
         .meta-item, .similarity-item, .version-item {
             padding: 12px; border-radius: 14px;
-            background: rgba(243, 244, 246, 0.95);
+            background: var(--surface-2);
             border: 1.5px solid rgba(156, 163, 175, 0.3);
         }
 
@@ -282,7 +279,7 @@
         .classroom-select {
             padding: 8px 12px; border-radius: 999px;
             border: 1.5px solid rgba(59, 130, 246, 0.3);
-            background: rgba(243, 244, 246, 0.9); color: var(--text);
+            background: var(--surface-2); color: var(--text);
             font-size: 0.82rem; font-weight: 600; cursor: pointer; min-width: 180px;
         }
         .classroom-select:focus { outline: none; border-color: rgba(59, 130, 246, 0.6); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15); }
@@ -290,64 +287,64 @@
             padding: 8px 14px; border-radius: 999px;
             border: 1.5px solid rgba(16, 185, 129, 0.5);
             background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(34, 197, 94, 0.15));
-            color: #047857; font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
+            color: var(--ink-green); font-size: 0.82rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease;
         }
         .btn-create-classroom:hover { background: linear-gradient(135deg, rgba(16, 185, 129, 0.35), rgba(34, 197, 94, 0.25)); transform: translateY(-1px); }
 
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 10000; }
         .modal-overlay.active { display: flex; }
-        .modal-content { background: #fff; border-radius: 20px; padding: 24px; width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); }
+        .modal-content { background: var(--surface); border-radius: 20px; padding: 24px; width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,0.2); }
         .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
         .modal-header h3 { margin: 0; font-size: 1.2rem; color: var(--text); }
         .modal-close { background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--muted); padding: 4px 8px; }
         .modal-close:hover { color: var(--bad); background: none; }
         .modal-body { display: flex; flex-direction: column; gap: 14px; }
         .modal-body label { font-size: 0.88rem; color: var(--muted); margin-bottom: 4px; display: block; }
-        .modal-body input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px solid rgba(209,213,219,0.6); font-size: 1rem; text-transform: uppercase; }
+        .modal-body input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line); font-size: 1rem; text-transform: uppercase; }
         .modal-body input:focus { outline: none; border-color: rgba(16,185,129,0.6); box-shadow: 0 0 0 3px rgba(16,185,129,0.15); }
         .modal-footer { margin-top: 18px; display: flex; gap: 10px; justify-content: flex-end; }
         .modal-footer button { padding: 10px 18px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
-        .btn-cancel { background: rgba(243,244,246,0.9); border: 1.5px solid rgba(209,213,219,0.6); }
+        .btn-cancel { background: var(--surface-2); border: 1.5px solid var(--line); }
         .btn-confirm { background: linear-gradient(90deg, #10b981 0%, #059669 100%); border: 0; color: #fff; }
 
         .notification-wrapper { position: relative; display: inline-block; margin-left: auto; }
         .notification-bell {
             position: relative; cursor: pointer; padding: 8px; border-radius: 50%;
-            background: rgba(243,244,246,0.8); border: 1px solid var(--line); transition: all 0.2s;
+            background: var(--surface-2); border: 1px solid var(--line); transition: all 0.2s;
             display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
         }
-        .notification-bell:hover { background: rgba(229,231,235,1); transform: scale(1.05); }
-        .notification-bell svg { width: 20px; height: 20px; fill: #4b5563; }
+        .notification-bell:hover { background: var(--surface-hover); transform: scale(1.05); }
+        .notification-bell svg { width: 20px; height: 20px; fill: var(--text-2); }
         .notification-badge {
             position: absolute; top: -2px; right: -2px; background: var(--bad); color: white;
             font-size: 0.7rem; font-weight: bold; height: 18px; min-width: 18px; padding: 0 4px;
             border-radius: 10px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff;
         }
         .notification-dropdown {
-            position: absolute; top: 100%; right: 0; width: 320px; background: #fff;
+            position: absolute; top: 100%; right: 0; width: 320px; background: var(--surface);
             border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.15);
             z-index: 1000; display: none; margin-top: 8px; overflow: hidden;
         }
         .notification-dropdown.active { display: block; animation: slideDown 0.2s ease-out; }
         @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
-        .notification-header { padding: 12px 16px; border-bottom: 1px solid var(--line); background: #f9fafb; display: flex; justify-content: space-between; align-items: center; }
+        .notification-header { padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); display: flex; justify-content: space-between; align-items: center; }
         .notification-header h4 { margin: 0; font-size: 0.9rem; color: var(--text); }
         .clear-notifs { background: none; border: none; color: var(--muted); font-size: 0.75rem; cursor: pointer; padding: 0; }
         .clear-notifs:hover { color: var(--bad); background: none; }
         .notification-list { max-height: 300px; overflow-y: auto; }
-        .notification-item { padding: 12px 16px; border-bottom: 1px solid rgba(209,213,219,0.3); display: flex; gap: 12px; align-items: flex-start; }
+        .notification-item { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: flex-start; }
         .notification-item:last-child { border-bottom: none; }
         .notification-icon { width: 32px; height: 32px; border-radius: 50%; background: rgba(239,68,68,0.1); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .notification-icon svg { width: 16px; height: 16px; fill: var(--bad); }
         .notification-content { flex: 1; }
         .notification-content strong { display: block; font-size: 0.85rem; color: var(--text); margin-bottom: 2px; }
         .notification-content p { margin: 0; font-size: 0.8rem; color: var(--muted); line-height: 1.4; }
-        .notification-time { font-size: 0.7rem; color: #9ca3af; margin-top: 4px; display: block; }
+        .notification-time { font-size: 0.7rem; color: var(--muted); margin-top: 4px; display: block; }
         .empty-notifs { padding: 20px; text-align: center; color: var(--muted); font-size: 0.85rem; }
 
         .toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
         .toast {
-            background: #fff; border-left: 4px solid var(--bad); padding: 16px; border-radius: 8px;
+            background: var(--surface); border-left: 4px solid var(--bad); padding: 16px; border-radius: 8px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.15); min-width: 300px; display: flex; align-items: center; gap: 12px;
             animation: slideInRight 0.3s ease-out; transition: opacity 0.3s ease, transform 0.3s ease;
         }
@@ -366,7 +363,7 @@
         .inspect-modal-overlay.active { display: flex; }
 
         .inspect-modal-content {
-            background: #fff; border-radius: 20px; width: 100%; max-width: 1400px; height: 90vh;
+            background: var(--surface); border-radius: 20px; width: 100%; max-width: 1400px; height: 90vh;
             display: flex; flex-direction: column; overflow: hidden;
             box-shadow: 0 20px 60px rgba(0,0,0,0.3);
         }
@@ -374,7 +371,7 @@
         .inspect-modal-header {
             padding: 20px 24px; border-bottom: 1px solid var(--line);
             display: flex; justify-content: space-between; align-items: center;
-            background: linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(248,250,252,0.9) 100%);
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             flex-shrink: 0;
         }
         .inspect-modal-header h2 { margin: 0; font-size: 1.3rem; color: var(--text); }
@@ -394,7 +391,7 @@
         }
 
         .inspect-code-header {
-            padding: 12px 20px; background: #111827; color: #9ca3af;
+            padding: 12px 20px; background: #111827; color: var(--muted);
             font-size: 0.82rem; border-bottom: 1px solid rgba(255,255,255,0.08);
             display: flex; gap: 15px; align-items: center; flex-shrink: 0;
         }
@@ -415,23 +412,23 @@
         }
 
         .code-line { display: flex; gap: 16px; }
-        .code-line-num { color: #4b5563; user-select: none; min-width: 2.5em; text-align: right; flex-shrink: 0; font-size: 13px; padding-top: 1px; }
+        .code-line-num { color: var(--text-2); user-select: none; min-width: 2.5em; text-align: right; flex-shrink: 0; font-size: 13px; padding-top: 1px; }
         .code-line-text { flex: 1; }
 
         .inspect-info-section {
-            padding: 20px; background: linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(248,250,252,0.9) 100%);
+            padding: 20px; background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             overflow-y: auto;
         }
         .inspect-info-section h3 { margin: 0 0 16px; font-size: 1.1rem; color: var(--text); }
         .inspect-info-grid { display: grid; gap: 10px; }
-        .inspect-info-item { padding: 12px; border-radius: 12px; background: rgba(243,244,246,0.95); border: 1.5px solid rgba(156,163,175,0.3); }
+        .inspect-info-item { padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1.5px solid rgba(156,163,175,0.3); }
         .inspect-info-item strong { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
         .inspect-info-item span { display: block; font-size: 0.95rem; color: var(--text); font-weight: 600; }
 
         .inspect-actions {
             padding: 16px 20px; border-top: 1px solid var(--line);
             display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
-            background: linear-gradient(135deg, rgba(255,255,255,0.97) 0%, rgba(248,250,252,0.9) 100%);
+            background: linear-gradient(135deg, var(--surface) 0%, var(--surface-2) 100%);
             flex-shrink: 0;
         }
 
@@ -442,6 +439,8 @@
             .inspect-info-section { border-left: none; border-top: 1px solid var(--line); max-height: 300px; }
         }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </head>
 <body>
 <div class="page">
@@ -451,7 +450,7 @@
                 <h1>Teacher Command Center</h1>
                 <div class="title-actions">
                     <div id="live-chip" class="chip warn">⏳ Waiting...</div>
-                    <span style="background:#e8f4fd;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;color:#2c3e50;">
+                    <span style="background:var(--surface-2);padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;color:var(--text);">
                         🏫 {{ classroom_name }} ({{ classroom_code }})
                     </span>
                     <a class="logout" href="/logout">Logout</a>
@@ -622,8 +621,8 @@
         </div>
         <div class="modal-body">
             <div style="padding:12px;background:rgba(245,158,11,0.1);border-radius:12px;border:1px solid rgba(245,158,11,0.3);margin-bottom:14px;">
-                <strong style="color:#b45309;font-size:0.85rem;">⚠️ Exam Mode will:</strong>
-                <ul style="margin:8px 0 0 20px;color:#92400e;font-size:0.8rem;line-height:1.5;">
+                <strong style="color:var(--ink-amber);font-size:0.85rem;">⚠️ Exam Mode will:</strong>
+                <ul style="margin:8px 0 0 20px;color:var(--ink-amber);font-size:0.8rem;line-height:1.5;">
                     <li>Lock student registration (no new logins)</li>
                     <li>Prevent students from leaving the exam</li>
                     <li>Enable stricter monitoring</li>
@@ -659,19 +658,19 @@
         </div>
         <div class="modal-body">
             <div style="padding:12px;background:rgba(59,130,246,0.1);border-radius:12px;border:1px solid rgba(59,130,246,0.3);margin-bottom:14px;">
-                <strong style="color:#1e40af;font-size:0.85rem;">CSV Format:</strong>
-                <code style="display:block;margin:8px 0 0 0;padding:8px;background:#fff;border-radius:8px;font-size:0.75rem;">student_id,name,password</code>
+                <strong style="color:var(--ink-blue);font-size:0.85rem;">CSV Format:</strong>
+                <code style="display:block;margin:8px 0 0 0;padding:8px;background:var(--surface);border-radius:8px;font-size:0.75rem;">student_id,name,password</code>
                 <p style="margin:8px 0 0 0;color:var(--muted);font-size:0.75rem;">Password is optional (defaults to student_id)</p>
             </div>
             <div>
                 <label for="import-classroom-select" style="font-size:0.88rem;color:var(--muted);margin-bottom:4px;display:block;">Assign to Classroom:</label>
-                <select id="import-classroom-select" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(209,213,219,0.6);font-size:1rem;">
+                <select id="import-classroom-select" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);font-size:1rem;">
                     <option value="">Select a classroom...</option>
                 </select>
             </div>
             <div style="margin-top:14px;">
                 <label for="import-file" style="font-size:0.88rem;color:var(--muted);margin-bottom:4px;display:block;">CSV File:</label>
-                <input type="file" id="import-file" accept=".csv" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(209,213,219,0.6);font-size:0.9rem;">
+                <input type="file" id="import-file" accept=".csv" style="width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);font-size:0.9rem;">
             </div>
         </div>
         <div class="modal-footer">
@@ -690,11 +689,11 @@
         </div>
         <div class="modal-body">
             <div style="display:grid;gap:12px;">
-                <button id="admin-manage-teachers-btn" type="button" style="padding:14px 18px;border-radius:12px;border:1.5px solid rgba(59,130,246,0.3);background:linear-gradient(135deg,rgba(59,130,246,0.1),rgba(139,92,246,0.1));color:#1e40af;font-size:0.9rem;font-weight:700;cursor:pointer;text-align:left;">
+                <button id="admin-manage-teachers-btn" type="button" style="padding:14px 18px;border-radius:12px;border:1.5px solid rgba(59,130,246,0.3);background:linear-gradient(135deg,rgba(59,130,246,0.1),rgba(139,92,246,0.1));color:var(--ink-blue);font-size:0.9rem;font-weight:700;cursor:pointer;text-align:left;">
                     👥 Manage Teachers
                     <span style="display:block;font-size:0.75rem;font-weight:400;color:var(--muted);margin-top:4px;">Create, edit, or delete teacher accounts</span>
                 </button>
-                <button id="admin-view-all-classrooms-btn" type="button" style="padding:14px 18px;border-radius:12px;border:1.5px solid rgba(16,185,129,0.3);background:linear-gradient(135deg,rgba(16,185,129,0.1),rgba(34,197,94,0.1));color:#047857;font-size:0.9rem;font-weight:700;cursor:pointer;text-align:left;">
+                <button id="admin-view-all-classrooms-btn" type="button" style="padding:14px 18px;border-radius:12px;border:1.5px solid rgba(16,185,129,0.3);background:linear-gradient(135deg,rgba(16,185,129,0.1),rgba(34,197,94,0.1));color:var(--ink-green);font-size:0.9rem;font-weight:700;cursor:pointer;text-align:left;">
                     🏫 View All Classrooms
                     <span style="display:block;font-size:0.75rem;font-weight:400;color:var(--muted);margin-top:4px;">See all classrooms across all teachers</span>
                 </button>
@@ -916,7 +915,7 @@
         container.innerHTML = '';
 
         if (!code || code.trim() === '') {
-            container.innerHTML = '<div style="color:#6b7280;font-style:italic;padding:8px 0;">// This student has not written any code yet.</div>';
+            container.innerHTML = '<div style="color:var(--muted);font-style:italic;padding:8px 0;">// This student has not written any code yet.</div>';
             return;
         }
 
@@ -1224,7 +1223,7 @@
         dom.inspectModalOverlay.classList.add('active');
 
         dom.inspectCodeContainer.innerHTML = `
-            <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;color:#6b7280;padding:40px;">
+            <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:14px;color:var(--muted);padding:40px;">
                 <div style="width:36px;height:36px;border:3px solid rgba(59,130,246,0.2);border-top-color:#3b82f6;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
                 <span style="font-family:Consolas,monospace;font-size:13px;">Loading code for ${student.student_id}…</span>
             </div>`;
@@ -1700,13 +1699,13 @@
             }
             
             dom.teachersList.innerHTML = teachers.map(t => `
-                <div style="padding:12px;border-radius:12px;background:rgba(243,244,246,0.95);border:1.5px solid rgba(156,163,175,0.3);display:flex;justify-content:space-between;align-items:center;">
+                <div style="padding:12px;border-radius:12px;background:var(--surface-2);border:1.5px solid rgba(156,163,175,0.3);display:flex;justify-content:space-between;align-items:center;">
                     <div>
                         <strong style="font-size:0.9rem;">${t.username}</strong>
-                        <span style="display:block;font-size:0.75rem;color:var(--muted);">${t.display_name} ${t.is_admin ? '• <span style="color:#1e40af;">Admin</span>' : ''}</span>
+                        <span style="display:block;font-size:0.75rem;color:var(--muted);">${t.display_name} ${t.is_admin ? '• <span style="color:var(--ink-blue);">Admin</span>' : ''}</span>
                     </div>
                     ${t.username !== 'teacher' ? `
-                    <button data-teacher-id="${t.id}" class="delete-teacher-btn" style="padding:8px 14px;border-radius:999px;border:1.5px solid rgba(239,68,68,0.5);background:linear-gradient(135deg,rgba(239,68,68,0.15),rgba(249,115,22,0.1));color:#991b1b;font-size:0.75rem;font-weight:700;cursor:pointer;">Delete</button>
+                    <button data-teacher-id="${t.id}" class="delete-teacher-btn" style="padding:8px 14px;border-radius:999px;border:1.5px solid rgba(239,68,68,0.5);background:linear-gradient(135deg,rgba(239,68,68,0.15),rgba(249,115,22,0.1));color:var(--ink-red);font-size:0.75rem;font-weight:700;cursor:pointer;">Delete</button>
                     ` : '<span style="font-size:0.75rem;color:var(--muted);">Default</span>'}
                 </div>
             `).join('');

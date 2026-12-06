@@ -463,6 +463,7 @@ def save_student_version(student_id, language, code, reason="autosave"):
             ext = SUPPORTED_LANGUAGES.get(language, SUPPORTED_LANGUAGES["python"])["extension"]
             filename = f"v{version_number}.{ext}"
             
+            student_dir(student_id).mkdir(parents=True, exist_ok=True)
             snapshot_path = student_dir(student_id) / filename
             snapshot_path.write_text(code, encoding="utf-8")
             
@@ -1791,9 +1792,16 @@ def register_teacher():
     except:
         pass
 
+def session_student_id():
+    """The logged-in student for this connection, never an ID the browser sends."""
+    if session.get("role") != "student":
+        return None
+    return session.get("student_id")
+
+
 @socketio.on("code_update")
 def on_code_update(data):
-    student_id = sanitize_student_id(data.get("student_id", ""))
+    student_id = session_student_id()
     if not student_id:
         return
     session_data = get_or_create_session(student_id)
@@ -1829,7 +1837,7 @@ def on_code_update(data):
 
 @socketio.on("status_update")
 def on_status_update(data):
-    student_id = sanitize_student_id(data.get("student_id", ""))
+    student_id = session_student_id()
     if not student_id:
         return
     status = str(data.get("status", "idle"))[:40]
@@ -1865,9 +1873,14 @@ def on_status_update(data):
 def on_teacher_action(data):
     student_id = sanitize_student_id(data.get("student_id", ""))
     action = data.get("action")
-    teacher_name = data.get("teacher_name", session.get("teacher_name", "Teacher"))
+    # Only a logged-in teacher, only for a student in their classroom, under their own name
+    if session.get("role") != "teacher":
+        return
+    teacher_name = session.get("teacher_name", "Teacher")
     # Locking was removed; "verify" is the only teacher action left.
     if not student_id or action != "verify":
+        return
+    if not student_in_classroom(student_id, teacher_classroom()):
         return
     session_data = get_or_create_session(student_id)
     try:

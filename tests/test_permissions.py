@@ -4,7 +4,8 @@ import json
 import unittest
 import zipfile
 
-from tests.helpers import lab, ensure_fixture, classroom_ids, db_value, login_student, login_teacher
+from tests.helpers import (lab, classroom_ids, db_value, ensure_fixture, login_student, login_teacher,
+                           socket_for)
 
 
 class TeacherStaysInOwnClassroom(unittest.TestCase):
@@ -75,17 +76,69 @@ class TeacherStaysInOwnClassroom(unittest.TestCase):
         self.assertFalse(any("zztest2-01" in n for n in names), names)
 
 
+class LiveEventsUseTheLoggedInUser(unittest.TestCase):
+    """Socket events must act for the logged-in user, not for an ID the browser sends."""
+
+    @classmethod
+    def setUpClass(cls):
+        ensure_fixture()
+
+    def setUp(self):
+        with lab.get_db() as conn:
+            conn.cursor().execute("""UPDATE sessions SET code = 'original', tab_switches = 0, verified = FALSE
+                                     WHERE student_id LIKE 'zztest%'""")
+            conn.commit()
+        for sid in ("zztest1-01", "zztest1-02", "zztest2-01"):
+            lab.get_or_create_session(sid)
+        with lab.get_db() as conn:
+            conn.cursor().execute("UPDATE sessions SET code = 'original' WHERE student_id LIKE 'zztest%'")
+            conn.commit()
+
+    def connect(self, client):
+        """Socket for a logged-in client; always logs out afterwards, even if the test fails."""
+        self.addCleanup(client.get, "/logout")
+        s = socket_for(client)
+        self.addCleanup(s.disconnect)
+        return s
+
+    def test_student_cannot_change_another_students_code(self):
+        s = self.connect(login_student("zztest1-02"))
+        s.emit("code_update", {"student_id": "zztest1-01", "code": "hacked", "language": "python"})
+        self.assertEqual(db_value("SELECT code FROM sessions WHERE student_id = 'zztest1-01'"), "original")
+        self.assertEqual(db_value("SELECT code FROM sessions WHERE student_id = 'zztest1-02'"), "hacked",
+                         "the sender's own code is what gets saved")
+
+    def test_student_cannot_add_warnings_to_someone_else(self):
+        s = self.connect(login_student("zztest1-02"))
+        s.emit("status_update", {"student_id": "zztest1-01", "status": "tab_switched"})
+        self.assertEqual(db_value("SELECT tab_switches FROM sessions WHERE student_id = 'zztest1-01'"), 0)
+
+    def test_student_cannot_verify(self):
+        s = self.connect(login_student("zztest1-02"))
+        s.emit("teacher_action", {"student_id": "zztest1-02", "action": "verify"})
+        self.assertFalse(db_value("SELECT verified FROM sessions WHERE student_id = 'zztest1-02'"))
+
+    def test_teacher_verifies_only_own_classroom_under_own_name(self):
+        s = self.connect(login_teacher("ZZTEST1"))
+        s.emit("teacher_action", {"student_id": "zztest2-01", "action": "verify"})
+        self.assertFalse(db_value("SELECT verified FROM sessions WHERE student_id = 'zztest2-01'"))
+        s.emit("teacher_action", {"student_id": "zztest1-01", "action": "verify", "teacher_name": "Someone Else"})
+        self.assertTrue(db_value("SELECT verified FROM sessions WHERE student_id = 'zztest1-01'"))
+        self.assertEqual(db_value("SELECT verified_by FROM sessions WHERE student_id = 'zztest1-01'"),
+                         "Test zztest_teacher1")
+
+
 class StudentStaysInOwnSession(unittest.TestCase):
     def test_cannot_run_code_as_another_student(self):
         client = login_student("zztest1-02")
+        self.addCleanup(client.get, "/logout")
         r = client.post("/run", json={"student_id": "zztest1-01", "language": "python", "code": "print(1)"})
         self.assertEqual(r.status_code, 403)
-        client.get("/logout")
 
     def test_cannot_read_another_students_classroom(self):
         client = login_student("zztest1-02")
+        self.addCleanup(client.get, "/logout")
         self.assertEqual(client.get("/api/student/zztest1-01/classroom").status_code, 403)
-        client.get("/logout")
 
 
 if __name__ == "__main__":

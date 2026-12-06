@@ -277,6 +277,27 @@
         .warn { color: var(--ink-amber); background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(251, 146, 60, 0.1)); border-color: rgba(245, 158, 11, 0.3); }
         .bad { color: var(--ink-red); background: linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(249, 115, 22, 0.1)); border-color: rgba(239, 68, 68, 0.3); }
 
+        .stdin-label {
+            display: block;
+            margin: 0 0 6px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--text-2);
+        }
+        .stdin-label span { font-weight: 400; color: var(--muted); }
+        .stdin-label code { font-size: 0.74rem; }
+        #stdin-input {
+            width: 100%;
+            margin-bottom: 10px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            border: 1px solid var(--line);
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 0.84rem;
+            resize: vertical;
+            min-height: 54px;
+        }
+
         #terminal-body {
             min-height: 220px;
             height: 100%;
@@ -424,6 +445,8 @@
                     <strong>Execution Output</strong>
                     <span>Local host machine</span>
                 </div>
+                <label for="stdin-input" class="stdin-label">Program input <span>— what <code>input()</code> / <code>scanf</code> / <code>Scanner</code> will read, one value per line</span></label>
+                <textarea id="stdin-input" rows="3" spellcheck="false" placeholder="e.g.&#10;5&#10;7"></textarea>
                 <div id="terminal-body">Editor loaded. You can type immediately.</div>
             </section>
             <section class="section">
@@ -474,6 +497,7 @@
             warningPill: document.getElementById('warning-pill'),
             syncStatus: document.getElementById('sync-status'),
             terminalBody: document.getElementById('terminal-body'),
+            stdinInput: document.getElementById('stdin-input'),
             historyList: document.getElementById('history-list'),
             historyCount: document.getElementById('history-count'),
             statusMessage: document.getElementById('status-message'),
@@ -710,7 +734,8 @@
                     body: JSON.stringify({
                         student_id: studentId,
                         language: dom.languageSelect.value,
-                        code
+                        code,
+                        stdin: dom.stdinInput ? dom.stdinInput.value : ''
                     })
                 });
 
@@ -718,7 +743,7 @@
                 try {
                     payload = await response.json();
                 } catch (jsonError) {
-                    console.error('JSON parfse error:', jsonError);  
+                    console.error('JSON parse error:', jsonError);
                     dom.terminalBody.textContent = `🚫 Failed to parse server response (HTTP ${response.status}).`;
                     return;
                 }

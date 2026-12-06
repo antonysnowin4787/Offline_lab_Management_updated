@@ -263,6 +263,18 @@
             white-space: pre-wrap; line-height: 1.58; color: #e5e7eb;
         }
 
+        .detail-run { padding: 14px 16px 4px; border-top: 1px solid var(--line); }
+        .detail-run-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+        .detail-run-head h3 { margin: 0; font-size: 0.95rem; }
+        .detail-run-head span { font-size: 0.78rem; color: var(--muted); }
+        .detail-run-label { font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 4px; }
+        .detail-run-box {
+            margin: 0 0 8px; max-height: 180px; overflow: auto; padding: 10px 12px;
+            border-radius: 10px; background: #1f2937; color: #e5e7eb;
+            font-family: Consolas, "Courier New", monospace; font-size: 0.8rem; white-space: pre-wrap;
+        }
+        .detail-run-box .run-err { color: #fca5a5; }
+
         .detail-actions {
             padding: 16px;
             display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
@@ -576,6 +588,18 @@
                     </div>
                 </div>
                 <div id="detail-code" class="detail-code">// No student selected yet.</div>
+                <div class="detail-run">
+                    <div class="detail-run-head">
+                        <h3>Last Run</h3>
+                        <span id="detail-run-meta">—</span>
+                    </div>
+                    <div id="detail-run-input-wrap" hidden>
+                        <div class="detail-run-label">Input given</div>
+                        <pre id="detail-run-input" class="detail-run-box"></pre>
+                    </div>
+                    <div class="detail-run-label">Output</div>
+                    <pre id="detail-run-output" class="detail-run-box">The student has not run their code yet.</pre>
+                </div>
                 <div class="detail-actions">
                     <button id="inspect-btn" type="button">🔍 Inspect Code</button>
                     <button id="verify-btn" class="btn-primary" type="button">✓ Verify</button>
@@ -834,6 +858,10 @@
         detailMetaGrid:         document.getElementById('detail-meta-grid'),
         detailVersions:         document.getElementById('detail-versions'),
         detailCode:             document.getElementById('detail-code'),
+        detailRunMeta:          document.getElementById('detail-run-meta'),
+        detailRunInputWrap:     document.getElementById('detail-run-input-wrap'),
+        detailRunInput:         document.getElementById('detail-run-input'),
+        detailRunOutput:        document.getElementById('detail-run-output'),
         inspectBtn:             document.getElementById('inspect-btn'),
         verifyBtn:              document.getElementById('verify-btn'),
         resetBtn:               document.getElementById('reset-btn'),
@@ -1124,6 +1152,29 @@
         });
     }
 
+    // The student's most recent Run: input, output and errors (plain text only)
+    function renderLastRun(run) {
+        dom.detailRunOutput.textContent = '';
+        if (!run) {
+            dom.detailRunMeta.textContent = '—';
+            dom.detailRunInputWrap.hidden = true;
+            dom.detailRunOutput.textContent = 'The student has not run their code yet.';
+            return;
+        }
+        const ok = run.exit_code === 0;
+        dom.detailRunMeta.textContent = `${formatTimestamp(run.at)} • ${ok ? '✅ exit 0' : `❌ exit ${run.exit_code}`}`;
+        dom.detailRunInputWrap.hidden = !run.stdin;
+        dom.detailRunInput.textContent = run.stdin || '';
+        if (run.stdout) dom.detailRunOutput.append(document.createTextNode(run.stdout));
+        if (run.stderr) {
+            const err = document.createElement('span');
+            err.className = 'run-err';
+            err.textContent = (run.stdout ? '\n' : '') + run.stderr;
+            dom.detailRunOutput.append(err);
+        }
+        if (!run.stdout && !run.stderr) dom.detailRunOutput.textContent = '(no output)';
+    }
+
     function renderDetail(studentId) {
         const student = students.get(studentId);
         selectedStudentId = student ? studentId : null;
@@ -1136,6 +1187,7 @@
             dom.detailCode.textContent    = '// No student selected yet.';
             dom.verifyBtn.textContent     = '✓ Verify';
             dom.verifyBtn.disabled        = false;
+            renderLastRun(null);
             return;
         }
 
@@ -1143,6 +1195,7 @@
         dom.detailSummary.textContent = `${student.name} • ${student.current_file || 'No file'} • last active ${formatTimestamp(student.last_active)}`;
         dom.detailCode.textContent    = student.code || '// No code yet.';
 
+        renderLastRun(student.last_run);
         dom.verifyBtn.textContent = student.verified ? '✓ Already Verified' : '✓ Verify';
         dom.verifyBtn.disabled    = student.verified;
 

@@ -165,7 +165,6 @@ def test_route():
 # ============ PostgreSQL Database Functions ============
 def get_db_connection():
     import psycopg2
-    from psycopg2 import pool
     try:
         conn = psycopg2.connect(DATABASE_URL)
         return conn
@@ -173,15 +172,46 @@ def get_db_connection():
         print(f"❌ Database Connection Failed: {e}")
         raise
 
+# Reuse connections instead of opening a new one for every query: opening
+# one takes ~35 ms, and a single dashboard refresh used to open 40+.
+DB_POOL_MAX = int(os.getenv("DB_POOL_MAX", "20"))
+_db_pool = None
+_db_pool_pid = None
+
+def _get_pool():
+    global _db_pool, _db_pool_pid
+    # Created per process (gunicorn workers fork after import)
+    if _db_pool is None or _db_pool_pid != os.getpid():
+        from psycopg2 import pool
+        _db_pool = pool.ThreadedConnectionPool(1, DB_POOL_MAX, DATABASE_URL)
+        _db_pool_pid = os.getpid()
+    return _db_pool
+
 @contextmanager
 def get_db():
-    conn = None
+    from psycopg2 import pool as pg_pool
+    db_pool, conn, pooled = None, None, True
     try:
-        conn = get_db_connection()
+        db_pool = _get_pool()
+        conn = db_pool.getconn()
+    except pg_pool.PoolError:
+        conn, pooled = get_db_connection(), False   # pool is full: use a one-off connection
+    except Exception as e:
+        print(f"❌ Database Connection Failed: {e}")
+        raise
+    try:
         yield conn
     finally:
-        if conn:
+        if not pooled:
             conn.close()
+        else:
+            broken = bool(conn.closed)
+            if not broken:
+                try:
+                    conn.rollback()   # drop anything the caller did not commit
+                except Exception:
+                    broken = True
+            db_pool.putconn(conn, close=broken)
 
 def ensure_storage():
     SUBMISSIONS_DIR.mkdir(parents=True, exist_ok=True)
@@ -250,6 +280,29 @@ def serialize_student(student_id, session_data, student_data=None):
         "versions": get_student_versions(student_id, 20),
         "current_file": session_data.get("current_file"),
         "classroom_id": student_data.get("classroom_id") if student_data else None,
+        "last_run": last_run_payload(session_data),
+    }
+
+
+# How much of a run's input/output the teacher dashboard gets (it is resent
+# with every live update, so keep it small; the student sees the full output).
+TEACHER_RUN_CHARS = 4000
+
+def _clip(text):
+    text = text or ""
+    return text if len(text) <= TEACHER_RUN_CHARS else text[:TEACHER_RUN_CHARS] + "\n… (cut off)"
+
+def last_run_payload(data):
+    if data and "last_run" in data:          # roster rows already carry the payload
+        return data["last_run"]
+    if not data or not data.get("last_run_at"):
+        return None
+    return {
+        "at": serialize_datetime(data.get("last_run_at")),
+        "exit_code": data.get("last_run_exit"),
+        "stdin": data.get("last_run_stdin") or "",
+        "stdout": data.get("last_run_stdout") or "",
+        "stderr": data.get("last_run_stderr") or "",
     }
 
 def get_or_create_session(student_id):
@@ -307,7 +360,9 @@ _ROSTER_SQL = '''SELECT s.student_id, s.name, s.classroom_id,
         sess.status, sess.language, sess.code,
         sess.verified, sess.verified_at, sess.verified_by,
         sess.last_active, sess.last_saved, sess.warning_count,
-        sess.current_file, sess.online_status, ''' + ", ".join(
+        sess.current_file, sess.online_status,
+        sess.last_run_at, sess.last_run_exit, sess.last_run_stdin,
+        sess.last_run_stdout, sess.last_run_stderr, ''' + ", ".join(
             f"sess.{col}" for col in COUNTER_COLUMNS) + '''
     FROM students s LEFT JOIN sessions sess ON s.student_id = sess.student_id'''
 
@@ -326,6 +381,7 @@ def _roster_rows(cursor):
             "verified": bool(data['verified']), "warning_count": data['warning_count'] or 0,
             "current_file": data['current_file'],
             "last_active": data['last_active'],
+            "last_run": last_run_payload(data),
             **{col: data[col] or 0 for col in COUNTER_COLUMNS},
         }
     return students
@@ -450,164 +506,236 @@ def get_student_classroom_id(student_id):
 
 # ============ SECURITY: Per-classroom broadcast throttling ============
 _last_broadcast_time = {}
+BROADCAST_INTERVAL = 1.0
+_broadcast_pending = set()
+
 def broadcast_teacher_state(students=None, classroom_id=None):
-    global _last_broadcast_time
-    now = time.time()
-    
-    if classroom_id:
-        # Broadcast only to teachers in this classroom
-        throttle_key = str(classroom_id)
-        if throttle_key in _last_broadcast_time and now - _last_broadcast_time[throttle_key] < 1.0:
-            return
-        _last_broadcast_time[throttle_key] = now
-        if students is None:
-            students = get_all_sessions(classroom_id)
-        socketio.emit("teacher_state", teacher_payload(students, classroom_id), room=teacher_room(classroom_id))
-    else:
-        # Broadcast per classroom to avoid mixing students
+    """Send the live roster to the classroom's teachers, at most once a second.
+
+    An update that arrives inside the one-second window is sent when the window
+    ends instead of being dropped, so the last change always reaches the teacher.
+    """
+    if not classroom_id:
+        # No classroom given: refresh every classroom
         try:
             with get_db() as conn:
                 cursor = conn.cursor()
                 cursor.execute('SELECT id FROM classrooms')
                 classroom_ids = [row[0] for row in cursor.fetchall()]
-            for cid in classroom_ids:
-                throttle_key = str(cid)
-                if throttle_key in _last_broadcast_time and now - _last_broadcast_time[throttle_key] < 1.0:
-                    continue
-                _last_broadcast_time[throttle_key] = now
-                classroom_students = get_all_sessions(cid)
-                socketio.emit("teacher_state", teacher_payload(classroom_students, cid), room=teacher_room(cid))
-        except:
+        except Exception:
+            return
+        for cid in classroom_ids:
+            broadcast_teacher_state(classroom_id=cid)
+        return
+
+    key = str(classroom_id)
+    wait = BROADCAST_INTERVAL - (time.time() - _last_broadcast_time.get(key, 0))
+    if wait > 0:
+        if key not in _broadcast_pending:
+            _broadcast_pending.add(key)
+            def send_later():
+                socketio.sleep(wait)
+                _broadcast_pending.discard(key)
+                broadcast_teacher_state(classroom_id=classroom_id)
+            socketio.start_background_task(send_later)
+        return
+
+    _last_broadcast_time[key] = time.time()
+    try:
+        if students is None:
+            students = get_all_sessions(classroom_id)
+        socketio.emit("teacher_state", teacher_payload(students, classroom_id), room=teacher_room(classroom_id))
+    except Exception as e:
+        print(f"Teacher broadcast failed: {e}")
+
+# ============ SECURITY: Running student code with limits ============
+# Student code runs as a separate process with:
+#   - a clean environment (no DATABASE_URL, SECRET_KEY or other server settings)
+#   - its own empty temp folder as the working and home directory
+#   - a time limit, a memory limit and an output-size limit; the whole process
+#     tree is killed when any is exceeded
+#   - a cap on how many programs run at once, and one run at a time per student
+# It still runs as the same OS user as the server, so it is not a full sandbox;
+# for that, run the server under a low-privilege account or in a container.
+RUN_TIMEOUT_SECONDS = 5
+COMPILE_TIMEOUT_SECONDS = 15
+RUN_MEMORY_MB = 256
+MAX_OUTPUT_BYTES = 64 * 1024
+MAX_STDIN_BYTES = 64 * 1024
+MAX_CONCURRENT_RUNS = int(os.getenv("MAX_CONCURRENT_RUNS", "4"))
+RUN_QUEUE_WAIT_SECONDS = 20
+
+_runs_in_progress = 0          # green threads are cooperative, so a plain counter is safe
+_students_running = set()
+
+
+def _sandbox_env(workdir):
+    """Only what compilers and interpreters need; nothing from the server's settings."""
+    workdir = str(workdir)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": workdir, "USERPROFILE": workdir,
+        "TEMP": workdir, "TMP": workdir, "TMPDIR": workdir,
+        "LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    for key in ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "JAVA_HOME"):
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    return env
+
+
+def _posix_limits(limit_memory):
+    """Runs in the child before exec (Linux/macOS only)."""
+    def apply():
+        if not HAS_RESOURCE:
+            return
+        try:
+            resource.setrlimit(resource.RLIMIT_CPU, (RUN_TIMEOUT_SECONDS + 1, RUN_TIMEOUT_SECONDS + 1))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (4 * MAX_OUTPUT_BYTES, 4 * MAX_OUTPUT_BYTES))
+            if limit_memory:
+                limit = RUN_MEMORY_MB * 1024 * 1024
+                resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        except Exception:
             pass
-# ============ SECURITY: Code Execution with CPU/Memory Limits ============
-def execute_code(language, code):
-    """Execute code safely with resource limits"""
-    # Block tkinter
+    return apply
+
+
+def _kill_tree(proc):
+    try:
+        if HAS_PSUTIL:
+            parent = psutil.Process(proc.pid)
+            for child in parent.children(recursive=True):
+                child.kill()
+            parent.kill()
+        elif os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            os.killpg(proc.pid, 9)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _tree_memory_bytes(proc):
+    if not HAS_PSUTIL:
+        return 0
+    try:
+        parent = psutil.Process(proc.pid)
+        return sum(p.memory_info().rss for p in [parent, *parent.children(recursive=True)])
+    except Exception:
+        return 0
+
+
+def _read_capped(path):
+    data = path.read_bytes()[:MAX_OUTPUT_BYTES + 1] if path.exists() else b""
+    text = data[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace")
+    if len(data) > MAX_OUTPUT_BYTES:
+        text += f"\n… output cut off at {MAX_OUTPUT_BYTES // 1024} KB"
+    return text
+
+
+def _run_limited(cmd, workdir, timeout, stdin_text="", limit_memory=True):
+    """Run cmd in workdir; returns (stdout, stderr, return_code, problem or None)."""
+    workdir = Path(workdir)
+    out_path, err_path, in_path = workdir / ".stdout", workdir / ".stderr", workdir / ".stdin"
+    in_path.write_text(stdin_text or "", encoding="utf-8")
+
+    kwargs = {"cwd": str(workdir), "env": _sandbox_env(workdir)}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kwargs["start_new_session"] = True
+        kwargs["preexec_fn"] = _posix_limits(limit_memory)
+
+    problem = None
+    with open(in_path, "rb") as fin, open(out_path, "wb") as fout, open(err_path, "wb") as ferr:
+        proc = subprocess.Popen(cmd, stdin=fin, stdout=fout, stderr=ferr, **kwargs)
+        started = time.time()
+        memory_limit = RUN_MEMORY_MB * 1024 * 1024
+        while proc.poll() is None:
+            if time.time() - started > timeout:
+                problem = f"⏱️ Stopped: took longer than {timeout} seconds (infinite loop, or waiting for input that was not given?)"
+            elif limit_memory and _tree_memory_bytes(proc) > memory_limit:
+                problem = f"💾 Stopped: used more than {RUN_MEMORY_MB} MB of memory"
+            elif out_path.stat().st_size + err_path.stat().st_size > 4 * MAX_OUTPUT_BYTES:
+                problem = "📜 Stopped: printed too much output"
+            if problem:
+                _kill_tree(proc)
+                break
+            socketio.sleep(0.05)   # lets other students' requests run meanwhile
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+    return _read_capped(out_path), _read_capped(err_path), proc.returncode if proc.returncode is not None else -1, problem
+
+
+def _build_and_run(language, code, stdin_text, workdir):
+    """Compile if needed, then run. Returns (stdout, stderr, return_code)."""
+    workdir = Path(workdir)
+    if language == "python":
+        (workdir / "main.py").write_text(code, encoding="utf-8")
+        # -I: ignore PYTHON* settings and the user site folder; -X utf8: UTF-8 output everywhere
+        cmd = [sys.executable, "-I", "-X", "utf8", "-u", "main.py"]
+        limit_memory = True
+    elif language in ("c", "cpp"):
+        ext, compiler = ("c", "gcc") if language == "c" else ("cpp", "g++")
+        (workdir / f"main.{ext}").write_text(code, encoding="utf-8")
+        binary = "main.exe" if os.name == "nt" else "main"
+        out, err, rc, problem = _run_limited([compiler, f"main.{ext}", "-O1", "-o", binary], workdir,
+                                             COMPILE_TIMEOUT_SECONDS, limit_memory=False)
+        if problem or rc != 0:
+            return "", f"🔴 Compilation Error:\n{problem or err or out}", rc
+        cmd = [str(workdir / binary)]
+        limit_memory = True
+    elif language == "java":
+        (workdir / "Main.java").write_text(code, encoding="utf-8")
+        out, err, rc, problem = _run_limited(["javac", "-encoding", "UTF-8", "Main.java"], workdir,
+                                             COMPILE_TIMEOUT_SECONDS, limit_memory=False)
+        if problem or rc != 0:
+            return "", f"🔴 Compilation Error:\n{problem or err or out}", rc
+        # The JVM reserves far more address space than it uses, so cap its heap
+        # instead of the OS limit; the memory watcher still applies.
+        cmd = ["java", f"-Xmx{RUN_MEMORY_MB // 2}m", "-Dfile.encoding=UTF-8", "Main"]
+        limit_memory = False
+    else:
+        return "", f"❌ Unsupported language: {language}", -1
+
+    stdout, stderr, rc, problem = _run_limited(cmd, workdir, RUN_TIMEOUT_SECONDS, stdin_text, limit_memory)
+    if problem:
+        stderr = (stderr + "\n" if stderr else "") + problem
+    return stdout, stderr, rc
+
+
+def execute_code(language, code, stdin_text=""):
+    """Run student code with limits. Returns (stdout, stderr, return_code)."""
     if language == "python" and ("tkinter" in code or "turtle" in code):
         return "", "⚠️ tkinter and turtle are not supported in this environment. GUI applications cannot run on a server.", -1
 
+    global _runs_in_progress
+    waited = 0.0
+    while _runs_in_progress >= MAX_CONCURRENT_RUNS:
+        if waited >= RUN_QUEUE_WAIT_SECONDS:
+            return "", "⏳ The server is busy running other students' programs. Please try again in a moment.", -1
+        socketio.sleep(0.2)
+        waited += 0.2
+
+    _runs_in_progress += 1
+    workdir = tempfile.mkdtemp(prefix="lab_exec_")
     try:
-        if language == "python":
-            workspace = Path(tempfile.mkdtemp(prefix="lab_exec_"))
-            script_file = workspace / "script.py"
-            script_file.write_text(code, encoding="utf-8")
-            
-            # SECURITY: Run with resource limits
-            result = subprocess.run(
-                [sys.executable, "-u", str(script_file)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                cwd=str(workspace),
-                preexec_fn=set_resource_limits if os.name != 'nt' else None
-            )
-            
-            stdout = result.stdout if result.stdout else ""
-            stderr = result.stderr if result.stderr else ""
-            
-            shutil.rmtree(workspace, ignore_errors=True)
-            
-            return stdout, stderr, result.returncode
-        
-        elif language in ["c", "cpp"]:
-            workspace = Path(tempfile.mkdtemp(prefix="lab_exec_"))
-            ext = "c" if language == "c" else "cpp"
-            compiler = "gcc" if language == "c" else "g++"
-            
-            source_file = workspace / f"main.{ext}"
-            binary_file = workspace / "main"
-            
-            source_file.write_text(code, encoding="utf-8")
-            
-            compile_result = subprocess.run(
-                [compiler, str(source_file), "-o", str(binary_file)],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                cwd=str(workspace),
-                preexec_fn=set_resource_limits if os.name != 'nt' else None
-            )
-            
-            if compile_result.returncode != 0:
-                shutil.rmtree(workspace, ignore_errors=True)
-                return "", f"🔴 Compilation Error:\n{compile_result.stderr}", compile_result.returncode
-            
-            run_result = subprocess.run(
-                [str(binary_file)],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                cwd=str(workspace),
-                preexec_fn=set_resource_limits if os.name != 'nt' else None
-            )
-            
-            stdout = run_result.stdout if run_result.stdout else ""
-            stderr = run_result.stderr if run_result.stderr else ""
-            
-            shutil.rmtree(workspace, ignore_errors=True)
-            
-            return stdout, stderr, run_result.returncode
-        
-        elif language == "java":
-            workspace = Path(tempfile.mkdtemp(prefix="lab_exec_"))
-            source_file = workspace / "Main.java"
-            source_file.write_text(code, encoding="utf-8")
-            
-            compile_result = subprocess.run(
-                ["javac", str(source_file)],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                cwd=str(workspace),
-                preexec_fn=set_resource_limits if os.name != 'nt' else None
-            )
-            
-            if compile_result.returncode != 0:
-                shutil.rmtree(workspace, ignore_errors=True)
-                return "", f"🔴 Compilation Error:\n{compile_result.stderr}", compile_result.returncode
-            
-            run_result = subprocess.run(
-                ["java", "Main"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-                cwd=str(workspace),
-                preexec_fn=set_resource_limits if os.name != 'nt' else None
-            )
-            
-            stdout = run_result.stdout if run_result.stdout else ""
-            stderr = run_result.stderr if run_result.stderr else ""
-            
-            shutil.rmtree(workspace, ignore_errors=True)
-            
-            return stdout, stderr, run_result.returncode
-        
-        else:
-            return "", f"❌ Unsupported language: {language}", -1
-            
-    except subprocess.TimeoutExpired:
-        return "", "⏱️ Execution timed out after 5 seconds", -1
+        return _build_and_run(language, code, stdin_text, workdir)
     except FileNotFoundError as e:
         missing = e.filename if e.filename else "compiler/interpreter"
         return "", f"❌ Compiler/Interpreter not found: {missing}. Please ensure gcc/g++/javac/python is installed.", -1
     except Exception as e:
         print(f"❌ Execution exception: {type(e).__name__}: {e}")
         return "", f"❌ Execution error: {str(e)}", -1
+    finally:
+        _runs_in_progress -= 1
+        shutil.rmtree(workdir, ignore_errors=True)
 
-def set_resource_limits():
-    """SECURITY: Set CPU and memory limits for code execution (Unix only)"""
-    if not HAS_RESOURCE:
-        return  # Windows - skip resource limits
-    
-    try:
-        # Limit memory to 256MB
-        resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
-        # Limit CPU time to 5 seconds
-        resource.setrlimit(resource.RLIMIT_CPU, (5, 5))
-    except Exception as e:
-        print(f"⚠️  Resource limits failed: {e}")
-
-   
 
 def login_required(role):
     def decorator(view):
@@ -1376,28 +1504,40 @@ def run_code():
     student_id = sanitize_student_id(payload.get("student_id", ""))
     language = payload.get("language", "python")
     code = payload.get("code", "")
-    
-    
+    stdin_text = payload.get("stdin") or ""
+
     if student_id.lower() != session.get("student_id", "").lower():
         return jsonify({"output": "", "error": "Unauthorized"}), 403
+    student_id = session["student_id"]
     if language not in SUPPORTED_LANGUAGES:
         return jsonify({"output": "", "error": f"Unsupported language: {language}"}), 400
-    
-    session_data = get_or_create_session(student_id)
+    if not isinstance(stdin_text, str) or len(stdin_text.encode("utf-8")) > MAX_STDIN_BYTES:
+        return jsonify({"output": "", "error": f"Program input is too long (max {MAX_STDIN_BYTES // 1024} KB)."}), 400
+    if student_id in _students_running:
+        return jsonify({"output": "", "error": "Your previous run is still going. Wait for it to finish."}), 429
 
+    get_or_create_session(student_id)
+
+    _students_running.add(student_id)
     try:
-        output, error, return_code = execute_code(language, code)
+        output, error, return_code = execute_code(language, code, stdin_text)
     except Exception as exc:
         return jsonify({"output": "", "error": f"Unexpected error: {str(exc)}"}), 500
-    
+    finally:
+        _students_running.discard(student_id)
+
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute('UPDATE sessions SET status = %s, last_active = %s WHERE student_id = %s', 
-                          ('active', datetime.now(timezone.utc), student_id))
+            cursor.execute('''UPDATE sessions SET status = %s, last_active = %s,
+                                  last_run_at = %s, last_run_exit = %s, last_run_stdin = %s,
+                                  last_run_stdout = %s, last_run_stderr = %s
+                              WHERE student_id = %s''',
+                           ('active', datetime.now(timezone.utc), datetime.now(timezone.utc), return_code,
+                            _clip(stdin_text), _clip(output), _clip(error), student_id))
             conn.commit()
-    except:
-        pass
+    except Exception as e:
+        print(f"Saving run result failed: {e}")
     
     broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
     
@@ -1954,7 +2094,10 @@ def teacher_run_student_code():
     if language not in SUPPORTED_LANGUAGES:
         return jsonify({"error": f"Unsupported language: {language}"}), 400
     
-    output, error, return_code = execute_code(language, code)
+    stdin_text = payload.get("stdin") or ""
+    if not isinstance(stdin_text, str) or len(stdin_text.encode("utf-8")) > MAX_STDIN_BYTES:
+        return jsonify({"error": "Program input is too long."}), 400
+    output, error, return_code = execute_code(language, code, stdin_text)
     return jsonify({"output": output, "error": error, "return_code": return_code})
 
 @app.route('/admin/change_teacher_password', methods=['POST'])

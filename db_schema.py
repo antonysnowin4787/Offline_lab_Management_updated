@@ -58,7 +58,12 @@ TABLES = [
         copy_attempts INTEGER DEFAULT 0,
         paste_attempts INTEGER DEFAULT 0,
         devtools_attempts INTEGER DEFAULT 0,
-        fullscreen_exits INTEGER DEFAULT 0)''',
+        fullscreen_exits INTEGER DEFAULT 0,
+        last_run_at TIMESTAMP,
+        last_run_exit INTEGER,
+        last_run_stdin TEXT,
+        last_run_stdout TEXT,
+        last_run_stderr TEXT)''',
 
     '''CREATE TABLE IF NOT EXISTS versions (
         id SERIAL PRIMARY KEY,
@@ -100,6 +105,12 @@ MIGRATIONS = [
     "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS paste_attempts INTEGER DEFAULT 0",
     "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS devtools_attempts INTEGER DEFAULT 0",
     "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS fullscreen_exits INTEGER DEFAULT 0",
+    # The student's most recent Run, shown to the teacher
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_run_at TIMESTAMP",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_run_exit INTEGER",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_run_stdin TEXT",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_run_stdout TEXT",
+    "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_run_stderr TEXT",
 ]
 
 # What the student page reports -> the counter column it increments.

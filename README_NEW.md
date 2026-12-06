@@ -27,9 +27,12 @@ Students get a simple browser workspace where they write and run C, C++, Java an
 | Live code view for teachers | Implemented, needs testing |
 | Verify students | Implemented, needs testing |
 | Copy, paste, dev tools, tab switches, leaving fullscreen: blocked where possible and **counted per student** on the teacher dashboard | Tested (browser-side only) |
-| Teacher messages: instructions, broadcast, private | **Not implemented yet** |
-| Live student run output on teacher screen | **Not implemented yet** |
-| Fully offline code editor | **Partial**: the Monaco editor currently loads from the internet; offline it falls back to a plain text box |
+| Teacher announcements: whole class or one student, pop-up with "Seen by N / M" | Tested |
+| Program input (`input()`, `scanf`, `Scanner`) via the "Program input" box | Tested |
+| Each student's last run (input, output, errors) on the teacher's detail panel | Tested |
+| Code runs with time, memory and output limits, a clean environment, and at most 4 programs at once | Tested on Windows |
+| Fully offline code editor (Monaco served from `static/lib`) | Tested |
+| Light/dark mode switch (bottom-left) and mouse-following background | Tested |
 
 See `PROJECT_HANDOVER.md` for the full audit, known bugs and roadmap.
 
@@ -52,7 +55,18 @@ pip install -r requirements.txt
 
 If it shows errors on Linux, try adding `--break-system-packages`.
 
-### 2. Create the database
+### 2. Install the browser libraries (once, needs internet)
+
+The code editor and the live-update library are served from `static/lib`, which is not stored in git:
+
+```
+cd static/lib
+npm install
+```
+
+After this the lab works without internet.
+
+### 3. Create the database
 
 In `psql`, as the `postgres` user (pick your **own** password):
 
@@ -61,13 +75,13 @@ CREATE USER labuser WITH PASSWORD 'choose-a-strong-password';
 CREATE DATABASE lab_monitor OWNER labuser;
 ```
 
-### 3. Generate a secret key
+### 4. Generate a secret key
 
 ```
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-### 4. Create a `.env` file in the project root
+### 5. Create a `.env` file in the project root
 
 ```
 SECRET_KEY="paste_the_generated_key_here"
@@ -77,7 +91,7 @@ FLASK_PORT=5001
 
 Never share or commit this file. Use a different `SECRET_KEY` on each machine.
 
-### 5. Create the tables and sample data, then start
+### 6. Create the tables and sample data, then start
 
 ```
 python setup_db.py   # creates all tables, then adds sample teachers, classrooms and students
@@ -86,7 +100,7 @@ python app.py        # start the server
 
 Both scripts create any missing tables and columns automatically (see `db_schema.py`), so they are safe to run on a new or an existing database. Existing data is never changed.
 
-### 6. Connect
+### 7. Connect
 
 - **Teacher and students:** `http://<SERVER_IP>:5001` (the server prints its IP at startup)
 - **Admin (server machine only):** `http://127.0.0.1:5001/admin/login`
@@ -143,9 +157,10 @@ requirements.txt    Python dependencies
 
 ## Known limitations
 
-- Programs that wait for keyboard input (`input()`, `scanf`) are not supported yet.
+- Program input must be typed into the "Program input" box before pressing Run; it is not interactive while the program runs.
 - GUI programs (tkinter, turtle) and matplotlib graphs cannot run on the server.
-- Code runs on the server **without a security sandbox**. Only use it with trusted students until isolation is added.
+- Student code runs with limits (5 s, 256 MB, 64 KB output, no server settings or passwords in its environment, whole process tree killed), but **as the same OS user as the server**, so it can still read files that user can read (including `.env`). For real isolation, run the server under a low-privilege account or in a container.
+- The admin login is fixed in `app.py` (`admin` / `admin123`) and only works from the server computer. Change it before real use.
 - Copy-paste and developer-tools checks happen in the browser and are a deterrent, not a guarantee.
 - The server must stay on for the whole session; if it crashes, active sessions are lost.
 - No internet means no `pip install` during a session. Install everything beforehand.
@@ -157,16 +172,15 @@ requirements.txt    Python dependencies
 | App hangs on start | PostgreSQL is not running |
 | Database error on login | Credentials in `.env`; PostgreSQL running |
 | Other PCs cannot connect | Same network, correct IP, firewall allows port 5001 |
-| Editor looks plain with a "fallback" message | Offline mode: the Monaco editor could not load; typing still works |
+| Editor looks plain with a "fallback" message | `static/lib/node_modules` is missing: run `npm install` in `static/lib` (step 2) |
+| "The server is busy" when running code | More than `MAX_CONCURRENT_RUNS` (default 4) programs were running for 20 s; raise it in `.env` on a strong server |
 | Student cannot log in | Student is not registered, wrong classroom code, or already logged in elsewhere |
 | Cannot open admin page | Admin works only from the server computer (`127.0.0.1`) |
 
 ## Roadmap
 
-1. Fix database setup and Socket.IO authorization.
-2. Sandbox code execution.
-3. **Teacher messaging** (instructions, broadcast, private messages).
-4. Show student run output live to the teacher.
-5. Support program input, serve the editor locally, add tests.
+1. Run student code under a separate low-privilege OS account or container.
+2. Move the admin password out of the code.
+3. Automated tests in the repository.
 
 Details are in `PROJECT_HANDOVER.md`.

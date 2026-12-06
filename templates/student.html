@@ -844,6 +844,8 @@
                 }
             });
 
+            socket.on('announcement', receiveAnnouncement);
+
             socket.on('server_error', (payload) => {
                 dom.terminalBody.textContent = payload.message || 'Server error';
             });
@@ -915,6 +917,70 @@
         document.addEventListener('visibilitychange', () => (document.hidden ? leftWorkspace() : backInWorkspace()));
         window.addEventListener('blur', leftWorkspace);
         window.addEventListener('focus', backInWorkspace);
+
+        // ===== TEACHER ANNOUNCEMENTS =====
+        // Shown one at a time, above everything (also above the fullscreen
+        // cover). "Got it" tells the server, so the teacher sees who read it.
+        const announcementQueue = [];
+        const announcementsShown = new Set();
+        let currentAnnouncement = null;
+
+        function announcementPopup() {
+            let el = document.getElementById('announcement-popup');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'announcement-popup';
+                el.style.cssText = 'position:fixed;inset:0;z-index:10001;display:none;align-items:center;'
+                    + 'justify-content:center;background:rgba(15,23,42,0.55);padding:24px;'
+                    + 'font-family:"Segoe UI",Tahoma,sans-serif;';
+                el.innerHTML = `
+                    <div role="alertdialog" aria-labelledby="ann-title" style="background:#fff;color:#111827;
+                        max-width:560px;width:100%;border-radius:18px;padding:24px 26px;
+                        box-shadow:0 24px 60px rgba(0,0,0,0.35);border-top:6px solid #3b82f6;">
+                        <div id="ann-title" style="font-size:1.15rem;font-weight:700;margin-bottom:4px;"></div>
+                        <div id="ann-meta" style="font-size:0.82rem;color:#6b7280;margin-bottom:14px;"></div>
+                        <div id="ann-message" style="font-size:1.05rem;line-height:1.55;white-space:pre-wrap;
+                            word-break:break-word;max-height:50vh;overflow:auto;"></div>
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;">
+                            <span id="ann-more" style="font-size:0.82rem;color:#6b7280;"></span>
+                            <button id="ann-ok" type="button" style="padding:10px 26px;font-size:1rem;font-weight:700;
+                                border:0;border-radius:12px;background:#3b82f6;color:#fff;cursor:pointer;">Got it</button>
+                        </div>
+                    </div>`;
+                document.body.appendChild(el);
+                el.querySelector('#ann-ok').addEventListener('click', acknowledgeAnnouncement);
+            }
+            return el;
+        }
+
+        function showNextAnnouncement() {
+            const el = announcementPopup();
+            currentAnnouncement = announcementQueue.shift() || null;
+            if (!currentAnnouncement) { el.style.display = 'none'; return; }
+            const a = currentAnnouncement;
+            // textContent only: the message is shown exactly as typed, never as HTML
+            el.querySelector('#ann-title').textContent = a.private ? '✉️ Message from your teacher' : '📢 Announcement';
+            el.querySelector('#ann-meta').textContent = `${a.teacher_name} · ${formatTimestamp(a.created_at)}`;
+            el.querySelector('#ann-message').textContent = a.message;
+            el.querySelector('#ann-more').textContent = announcementQueue.length
+                ? `${announcementQueue.length} more after this` : '';
+            el.style.display = 'flex';
+            el.querySelector('#ann-ok').focus();
+        }
+
+        function receiveAnnouncement(a) {
+            if (!a || announcementsShown.has(a.id)) return;   // ignore duplicates (e.g. reconnect)
+            announcementsShown.add(a.id);
+            announcementQueue.push(a);
+            if (!currentAnnouncement) showNextAnnouncement();
+            else announcementPopup().querySelector('#ann-more').textContent = `${announcementQueue.length} more after this`;
+        }
+
+        function acknowledgeAnnouncement() {
+            if (currentAnnouncement && socket) socket.emit('announcement_seen', { id: currentAnnouncement.id });
+            showNextAnnouncement();
+            focusEditor();
+        }
 
         // ===== FULLSCREEN IS REQUIRED =====
         // Before the first fullscreen: a cover blocks the workspace until the

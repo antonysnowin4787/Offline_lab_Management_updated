@@ -69,6 +69,22 @@ TABLES = [
         reason TEXT DEFAULT 'autosave',
         language TEXT NOT NULL,
         code TEXT NOT NULL)''',
+
+    # Teacher announcements. student_id NULL = whole classroom.
+    '''CREATE TABLE IF NOT EXISTS announcements (
+        id SERIAL PRIMARY KEY,
+        classroom_id INTEGER NOT NULL REFERENCES classrooms(id) ON DELETE CASCADE,
+        student_id TEXT REFERENCES students(student_id) ON DELETE CASCADE,
+        teacher_name TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''',
+
+    # Who clicked "Got it" on which announcement
+    '''CREATE TABLE IF NOT EXISTS announcement_reads (
+        announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+        student_id TEXT NOT NULL REFERENCES students(student_id) ON DELETE CASCADE,
+        seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (announcement_id, student_id))''',
 ]
 
 # Upgrades for databases created by older versions of the app, which lacked
@@ -105,6 +121,7 @@ INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_sessions_student ON sessions(student_id)',
     'CREATE INDEX IF NOT EXISTS idx_sessions_active_socket ON sessions(active_socket_id)',
     'CREATE INDEX IF NOT EXISTS idx_students_classroom ON students(classroom_id)',
+    'CREATE INDEX IF NOT EXISTS idx_announcements_classroom ON announcements(classroom_id, created_at)',
 ]
 
 

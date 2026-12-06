@@ -152,6 +152,17 @@
         .left-stack, .right-stack { display: grid; gap: 18px; align-content: start; }
 
         .panel { padding: 16px; }
+        .announce-compose { display: grid; gap: 8px; margin-bottom: 12px; }
+        .announce-compose textarea { width: 100%; resize: vertical; min-height: 52px; padding: 10px 12px; border-radius: 12px;
+            border: 1px solid var(--line); font: inherit; font-size: 0.92rem; box-sizing: border-box; }
+        .announce-row { display: flex; align-items: center; gap: 8px; }
+        .announce-row label { font-size: 0.85rem; color: var(--muted); }
+        .announce-row select { flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); font: inherit; }
+        .announce-list { display: grid; gap: 8px; max-height: 220px; overflow: auto; }
+        .announce-item { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-soft); }
+        .announce-item .announce-head { display: flex; justify-content: space-between; gap: 10px; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+        .announce-item .announce-text { font-size: 0.9rem; white-space: pre-wrap; word-break: break-word; }
+        .announce-seen.all { color: var(--good); font-weight: 600; }
         .panel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
         .panel-header h2 { margin: 0; font-size: 1.02rem; }
         .panel-header span { color: #4b5563; font-size: 0.84rem; font-weight: 500; }
@@ -493,6 +504,25 @@
 
     <div class="layout">
         <section class="left-stack">
+            <section class="panel" id="announce-panel">
+                <div class="panel-header">
+                    <h2>📢 Announcements</h2>
+                    <span>Pops up on the student's screen</span>
+                </div>
+                <div class="announce-compose">
+                    <textarea id="announce-message" maxlength="1000" rows="2"
+                        placeholder="Type an announcement... (Ctrl+Enter to send)"></textarea>
+                    <div class="announce-row">
+                        <label for="announce-target">To</label>
+                        <select id="announce-target">
+                            <option value="">Whole class</option>
+                        </select>
+                        <button id="announce-send" type="button" class="btn-primary">Send</button>
+                    </div>
+                </div>
+                <div id="announce-list" class="announce-list"></div>
+            </section>
+
             <section class="panel">
                 <div class="panel-header">
                     <h2>Live Student Feed</h2>
@@ -1164,6 +1194,7 @@
         renderRoster();
         renderGrid();
         renderSimilarity(payload.similarities || []);
+        refreshAnnounceTargets();
 
         if (selectedStudentId && students.has(selectedStudentId)) {
             renderDetail(selectedStudentId);
@@ -1725,6 +1756,80 @@
         setChip(dom.liveChip, '🔴 Disconnected', 'bad');
         dom.feedStatus.textContent = 'Disconnected from server';
     });
+
+    // ─────────────────────────────────────────────
+    // Announcements
+    // ─────────────────────────────────────────────
+    const announceDom = {
+        message: document.getElementById('announce-message'),
+        target:  document.getElementById('announce-target'),
+        send:    document.getElementById('announce-send'),
+        list:    document.getElementById('announce-list'),
+    };
+
+    // Keep the "To" list in step with the classroom roster
+    function refreshAnnounceTargets() {
+        const ids = [...students.keys()].sort();
+        const current = announceDom.target.value;
+        const existing = [...announceDom.target.options].slice(1).map(o => o.value);
+        if (ids.join() === existing.join()) return;
+        announceDom.target.length = 1;   // keep "Whole class"
+        ids.forEach(id => {
+            const s = students.get(id);
+            const opt = document.createElement('option');
+            opt.value = id;
+            opt.textContent = `${id} — ${s && s.name ? s.name : ''}`;
+            announceDom.target.appendChild(opt);
+        });
+        if (ids.includes(current)) announceDom.target.value = current;
+    }
+
+    function renderAnnouncements(items) {
+        announceDom.list.innerHTML = '';
+        if (!items.length) {
+            announceDom.list.innerHTML = '<div class="announce-item"><div class="announce-text" style="color:var(--muted)">No announcements yet.</div></div>';
+            return;
+        }
+        items.forEach(a => {
+            const item = document.createElement('div');
+            item.className = 'announce-item';
+            const head = document.createElement('div');
+            head.className = 'announce-head';
+            const who = document.createElement('span');
+            who.textContent = `${a.student_id ? '✉️ To ' + a.student_id : '📢 Whole class'} · ${formatTimestamp(a.created_at)}`;
+            const seen = document.createElement('span');
+            seen.className = 'announce-seen' + (a.seen >= a.total ? ' all' : '');
+            seen.textContent = `Seen by ${a.seen} / ${a.total}`;
+            head.append(who, seen);
+            const text = document.createElement('div');
+            text.className = 'announce-text';
+            text.textContent = a.message;   // shown as typed, never as HTML
+            item.append(head, text);
+            announceDom.list.appendChild(item);
+        });
+    }
+
+    function sendAnnouncement() {
+        const message = announceDom.message.value.trim();
+        if (!message) { showToastMessage('Announcement', 'Write a message first', 'warn'); return; }
+        const studentId = announceDom.target.value;
+        announceDom.send.disabled = true;
+        socket.timeout(5000).emit('send_announcement', { message, student_id: studentId || null }, (err, res) => {
+            announceDom.send.disabled = false;
+            if (err || !res || !res.ok) {
+                showToastMessage('Not sent', (res && res.error) || 'No answer from the server', 'bad');
+                return;
+            }
+            announceDom.message.value = '';
+            showToastMessage('Sent', studentId ? `Message sent to ${studentId}` : 'Announcement sent to the whole class', 'good');
+        });
+    }
+
+    announceDom.send.addEventListener('click', sendAnnouncement);
+    announceDom.message.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendAnnouncement(); }
+    });
+    socket.on('announcements', (payload) => renderAnnouncements((payload && payload.items) || []));
 
     socket.on('teacher_state', applyTeacherState);
 

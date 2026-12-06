@@ -55,7 +55,9 @@ SUPPORTED_LANGUAGES = {
     "java": {"extension": "java", "label": "Java"},
 }
 
-ROOM_TEACHERS = "teachers"
+def teacher_room(classroom_id):
+    """Socket.IO room for the teachers of one classroom (keeps classes apart)."""
+    return f"teachers_{classroom_id}"
 
 # ============ SECURITY: Default teacher with hashed password ============
 DEFAULT_TEACHER_USERNAME = "teacher"
@@ -448,7 +450,7 @@ def get_student_classroom_id(student_id):
 
 # ============ SECURITY: Per-classroom broadcast throttling ============
 _last_broadcast_time = {}
-def broadcast_teacher_state(students=None, classroom_id=None, room=ROOM_TEACHERS):
+def broadcast_teacher_state(students=None, classroom_id=None):
     global _last_broadcast_time
     now = time.time()
     
@@ -460,7 +462,7 @@ def broadcast_teacher_state(students=None, classroom_id=None, room=ROOM_TEACHERS
         _last_broadcast_time[throttle_key] = now
         if students is None:
             students = get_all_sessions(classroom_id)
-        socketio.emit("teacher_state", teacher_payload(students, classroom_id), room=room)
+        socketio.emit("teacher_state", teacher_payload(students, classroom_id), room=teacher_room(classroom_id))
     else:
         # Broadcast per classroom to avoid mixing students
         try:
@@ -474,7 +476,7 @@ def broadcast_teacher_state(students=None, classroom_id=None, room=ROOM_TEACHERS
                     continue
                 _last_broadcast_time[throttle_key] = now
                 classroom_students = get_all_sessions(cid)
-                socketio.emit("teacher_state", teacher_payload(classroom_students, cid), room=ROOM_TEACHERS)
+                socketio.emit("teacher_state", teacher_payload(classroom_students, cid), room=teacher_room(cid))
         except:
             pass
 # ============ SECURITY: Code Execution with CPU/Memory Limits ============
@@ -1439,11 +1441,13 @@ def handle_disconnect(*args):
         
 @socketio.on("register_student")
 def register_student(data):
-    student_id = sanitize_student_id(data.get("student_id", ""))
-    if not student_id:
-        emit("server_error", {"message": "Invalid student ID."})
+    # Use the logged-in student from the session cookie, never the ID the
+    # browser claims: the room carries private messages for that student.
+    if session.get("role") != "student" or not session.get("student_id"):
+        emit("server_error", {"message": "Please log in again."})
         return
-    
+    student_id = session["student_id"]
+
     join_room(student_id)
     
     # Track active socket and set online status
@@ -1463,17 +1467,23 @@ def register_student(data):
     emit("student_state", serialize_student(student_id, session_data, student_account), room=student_id)
     broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
 
+    # Announcements sent while this student was away (only to this socket)
+    for item in unseen_announcements(student_id):
+        emit("announcement", item)
+
 @socketio.on("register_teacher")
 def register_teacher():
-    join_room(ROOM_TEACHERS)
-    
     # Get classroom from session (set during login)
     classroom_id = session.get("classroom_id")
     teacher_name = session.get("teacher_name", "Teacher")
-    
-    if not classroom_id:
+
+    if session.get("role") != "teacher" or not classroom_id:
         emit("teacher_state", {"students": {}, "error": "No classroom assigned"})
         return
+
+    # Only this classroom's updates reach this teacher
+    join_room(teacher_room(classroom_id))
+    emit("announcements", {"items": announcement_summary(classroom_id)})
     
     # Only get students from teacher's classroom
     students = get_all_sessions(classroom_id)
@@ -1597,6 +1607,122 @@ def on_teacher_action(data):
                 broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
     except:
         broadcast_teacher_state(classroom_id=get_student_classroom_id(student_id))
+
+# ============ ANNOUNCEMENTS ============
+# A teacher sends a message to the whole classroom or to one student. It pops
+# up on the student's screen; students who were offline see it when they next
+# connect (within ANNOUNCEMENT_WINDOW_HOURS). "Got it" is recorded so the
+# teacher sees "seen by N / M".
+ANNOUNCEMENT_MAX_LENGTH = 1000
+ANNOUNCEMENT_WINDOW_HOURS = 8
+
+def _announcement_payload(row):
+    ann_id, student_id, teacher_name, message, created_at = row
+    return {"id": ann_id, "private": student_id is not None, "teacher_name": teacher_name,
+            "message": message, "created_at": serialize_datetime(created_at)}
+
+def announcement_summary(classroom_id, limit=20):
+    """Recent announcements for a classroom, with how many students saw each."""
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''SELECT a.id, a.student_id, a.message, a.created_at,
+                    (SELECT COUNT(*) FROM announcement_reads r WHERE r.announcement_id = a.id),
+                    CASE WHEN a.student_id IS NULL
+                         THEN (SELECT COUNT(*) FROM students s WHERE s.classroom_id = a.classroom_id)
+                         ELSE 1 END
+                FROM announcements a WHERE a.classroom_id = %s
+                ORDER BY a.created_at DESC, a.id DESC LIMIT %s''', (classroom_id, limit))
+            return [{"id": r[0], "student_id": r[1], "message": r[2],
+                     "created_at": serialize_datetime(r[3]), "seen": r[4], "total": r[5]}
+                    for r in cursor.fetchall()]
+    except Exception as e:
+        print(f"Announcement summary error: {e}")
+        return []
+
+def push_announcement_summary(classroom_id):
+    socketio.emit("announcements", {"items": announcement_summary(classroom_id)},
+                  room=teacher_room(classroom_id))
+
+def unseen_announcements(student_id):
+    """Recent announcements for this student that they have not marked seen."""
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute(f'''SELECT a.id, a.student_id, a.teacher_name, a.message, a.created_at
+                FROM announcements a
+                JOIN students s ON s.student_id = %s AND s.classroom_id = a.classroom_id
+                WHERE (a.student_id IS NULL OR a.student_id = %s)
+                  AND a.created_at > CURRENT_TIMESTAMP - INTERVAL '{int(ANNOUNCEMENT_WINDOW_HOURS)} hours'
+                  AND NOT EXISTS (SELECT 1 FROM announcement_reads r
+                                  WHERE r.announcement_id = a.id AND r.student_id = %s)
+                ORDER BY a.created_at, a.id''', (student_id, student_id, student_id))
+            return [_announcement_payload(row) for row in cursor.fetchall()]
+    except Exception as e:
+        print(f"Unseen announcements error: {e}")
+        return []
+
+@socketio.on("send_announcement")
+def on_send_announcement(data):
+    """Teacher -> whole classroom (no student_id) or one student. Returns an ack."""
+    classroom_id = session.get("classroom_id")
+    if session.get("role") != "teacher" or not classroom_id:
+        return {"ok": False, "error": "Only a logged-in teacher can send announcements."}
+    data = data or {}
+    message = str(data.get("message", "")).strip()[:ANNOUNCEMENT_MAX_LENGTH]
+    if not message:
+        return {"ok": False, "error": "Write a message first."}
+    target = sanitize_student_id(str(data.get("student_id") or "")) or None
+    teacher_name = session.get("teacher_name", "Teacher")
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            cursor.execute('SELECT student_id FROM students WHERE classroom_id = %s', (classroom_id,))
+            classroom_students = [r[0] for r in cursor.fetchall()]
+            if target and target not in classroom_students:
+                return {"ok": False, "error": f"{target} is not in your classroom."}
+            cursor.execute('''INSERT INTO announcements (classroom_id, student_id, teacher_name, message)
+                              VALUES (%s, %s, %s, %s) RETURNING id, student_id, teacher_name, message, created_at''',
+                           (classroom_id, target, teacher_name, message))
+            payload = _announcement_payload(cursor.fetchone())
+            conn.commit()
+    except Exception as e:
+        print(f"Send announcement error: {e}")
+        return {"ok": False, "error": "Could not save the announcement."}
+
+    # Each student's browser is in a room named after their student ID
+    for student_id in ([target] if target else classroom_students):
+        socketio.emit("announcement", payload, room=student_id)
+    push_announcement_summary(classroom_id)
+    return {"ok": True, "id": payload["id"]}
+
+@socketio.on("announcement_seen")
+def on_announcement_seen(data):
+    """Student clicked "Got it". The student comes from the session, not the payload."""
+    student_id = session.get("student_id")
+    if session.get("role") != "student" or not student_id:
+        return
+    try:
+        announcement_id = int((data or {}).get("id"))
+    except (TypeError, ValueError):
+        return
+    try:
+        with get_db() as conn:
+            cursor = conn.cursor()
+            # Only record it if the announcement was really meant for this student
+            cursor.execute('''INSERT INTO announcement_reads (announcement_id, student_id)
+                SELECT a.id, %s FROM announcements a
+                JOIN students s ON s.student_id = %s AND s.classroom_id = a.classroom_id
+                WHERE a.id = %s AND (a.student_id IS NULL OR a.student_id = %s)
+                ON CONFLICT DO NOTHING
+                RETURNING announcement_id''', (student_id, student_id, announcement_id, student_id))
+            recorded = cursor.fetchone() is not None
+            conn.commit()
+    except Exception as e:
+        print(f"Announcement seen error: {e}")
+        return
+    if recorded:
+        push_announcement_summary(get_student_classroom_id(student_id))
 
 # ============ Gunicorn Entry Point ============
 def create_app():

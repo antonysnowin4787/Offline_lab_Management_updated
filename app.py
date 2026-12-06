@@ -1345,24 +1345,53 @@ def export_submissions():
         return jsonify({"error": str(e)}), 500
 
 # ============ CLEAR ALL ============
+def reset_student_sessions(classroom_id, student_id=None):
+    """Reset warning counters and verification for one classroom (or one
+    student in it). Accounts, code and saved versions are kept.
+    Returns the number of sessions reset."""
+    counters = ", ".join(f"{col} = 0" for col in COUNTER_COLUMNS)
+    sql = f'''UPDATE sessions SET warning_count = 0, {counters},
+                  verified = FALSE, verified_at = NULL, verified_by = NULL, status = 'idle'
+              WHERE student_id IN (SELECT student_id FROM students WHERE classroom_id = %s)'''
+    params = [classroom_id]
+    if student_id:
+        sql += ' AND student_id = %s'
+        params.append(student_id)
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute(sql, params)
+        count = cursor.rowcount
+        conn.commit()
+    return count
+
 @app.route("/api/clear-all", methods=["POST"])
 @login_required("teacher")
 def clear_all_students():
-    global exam_mode_active
-    exam_mode_active = False
+    # Previously this deleted EVERY student in EVERY classroom. Now it only
+    # resets warnings and verification in the teacher's own classroom.
+    classroom_id = session.get("classroom_id")
+    if not classroom_id:
+        return jsonify({"error": "No classroom selected"}), 400
     try:
-        with get_db() as conn:
-            cursor = conn.cursor()
-            cursor.execute('DELETE FROM versions')
-            cursor.execute('DELETE FROM sessions')
-            cursor.execute('DELETE FROM students')
-            conn.commit()
-        if SUBMISSIONS_DIR.exists():
-            for item in SUBMISSIONS_DIR.iterdir():
-                if item.is_dir() and item.name.startswith("student_"):
-                    shutil.rmtree(item, ignore_errors=True)
-        broadcast_teacher_state({})
-        return jsonify({"success": True, "message": "All data cleared"})
+        count = reset_student_sessions(classroom_id)
+        broadcast_teacher_state(classroom_id=classroom_id)
+        return jsonify({"success": True,
+                        "message": f"Reset warnings and verification for {count} students"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/student/<student_id>/reset", methods=["POST"])
+@login_required("teacher")
+def reset_student(student_id):
+    classroom_id = session.get("classroom_id")
+    student_id = sanitize_student_id(student_id)
+    if not classroom_id or not student_id:
+        return jsonify({"error": "No classroom or student selected"}), 400
+    try:
+        if not reset_student_sessions(classroom_id, student_id):
+            return jsonify({"error": "Student not found in your classroom"}), 404
+        broadcast_teacher_state(classroom_id=classroom_id)
+        return jsonify({"success": True, "message": f"Reset warnings and verification for {student_id}"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

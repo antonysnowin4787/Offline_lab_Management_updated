@@ -464,7 +464,7 @@
             <p>Welcome, {{ teacher_name }}. Watch live student activity, inspect code, review alerts, verify progress, and see copy / paste / tab-switch attempts from one place.</p>
             <div class="top-actions">
                 <button id="exam-mode-btn" type="button" class="btn-warn" style="padding:8px 14px;border-radius:999px;font-size:0.82rem;font-weight:700;">🔒 Exam Mode: OFF</button>
-                <button id="clear-all-btn" type="button" class="btn-danger-small">🗑️ Clear All Sessions</button>
+                <button id="clear-all-btn" type="button" class="btn-danger-small" title="Reset warning counts and verification for every student in this classroom">🔄 Reset Class</button>
                 <a href="/monitoring" class="btn-monitor">📊 Monitor System</a>
                 <select id="classroom-select" style="display:none;"></select>
                 <button id="delete-classroom-btn" style="display:none;"></button>
@@ -552,7 +552,7 @@
                 </div>
 
                 <div class="detail-actions" style="border-top:0; padding-top:0;">
-                    <button id="reset-btn" type="button" class="btn-warn">Reset Session</button>
+                    <button id="reset-btn" type="button" class="btn-warn" title="Reset this student's warning counts and verification">Reset Warnings</button>
                     <button id="delete-btn" type="button" class="btn-danger">Delete Student</button>
                 </div>
             </section>
@@ -1439,14 +1439,27 @@
         sendTeacherAction(selectedStudentId, 'verify');
     });
 
+    // Zero a student's counters/verification in the page (the server already did it)
+    function clearStudentLocally(student) {
+        VIOLATIONS.forEach(([key]) => { student[key] = 0; });
+        student.warning_count = 0;
+        student.verified = false;
+        student.verified_at = null;
+        student.verified_by = null;
+    }
+
     dom.resetBtn.addEventListener('click', async () => {
         if (!selectedStudentId) { showToastMessage('Error', 'No student selected', 'bad'); return; }
-        if (!confirm(`Reset session for student ${selectedStudentId}?`)) return;
+        if (!confirm(`Reset warning counts and verification for ${selectedStudentId}?\n\nTheir code and saved versions are kept.`)) return;
         try {
             const res    = await fetch(`/api/student/${selectedStudentId}/reset`, { method: 'POST' });
             const result = await res.json();
-            showToastMessage('Result', result.message || 'Session reset', 'good');
-            renderDetail(null);
+            if (!res.ok) { showToastMessage('Error', result.error || 'Reset failed', 'bad'); return; }
+            const student = students.get(selectedStudentId);
+            if (student) clearStudentLocally(student);
+            renderGrid();
+            renderDetail(selectedStudentId);
+            showToastMessage('Reset', result.message, 'good');
         } catch { showToastMessage('Error', 'Failed to reset student', 'bad'); }
     });
 
@@ -1462,23 +1475,20 @@
     });
 
     dom.clearAllBtn.addEventListener('click', async () => {
-        // First confirmation
-        if (!confirm('⚠️ WARNING: This will clear ALL student sessions!\n\nThis means:\n- All students will be logged out\n- All warnings will be reset\n- All verified status will be cleared\n\nAre you sure you want to continue?')) return;
-        
-        // Second confirmation - must type CONFIRM
-        const userInput = prompt('This action cannot be undone!\n\nType "CONFIRM" to proceed:');
-        if (userInput !== 'CONFIRM') {
-            alert('Action cancelled. You must type CONFIRM exactly.');
-            return;
-        }
-        
+        if (!confirm('Reset this classroom?\n\n'
+                   + '- All warning counts (tab switches, copy, paste, dev tools, fullscreen) go back to 0\n'
+                   + '- All students go back to "Pending Verification"\n\n'
+                   + 'Student accounts, code and saved versions are kept. Other classrooms are not affected.')) return;
         try {
-            const res = await fetch('/api/clear-all', { method: 'POST' });
+            const res    = await fetch('/api/clear-all', { method: 'POST' });
             const result = await res.json();
-            showToastMessage('Result', result.message || 'All sessions cleared', 'good');
-            renderDetail(null);
-        } catch { 
-            showToastMessage('Error', 'Failed to clear sessions', 'bad'); 
+            if (!res.ok) { showToastMessage('Error', result.error || 'Reset failed', 'bad'); return; }
+            students.forEach(clearStudentLocally);
+            renderGrid();
+            renderDetail(selectedStudentId);
+            showToastMessage('Reset', result.message, 'good');
+        } catch {
+            showToastMessage('Error', 'Failed to reset classroom', 'bad');
         }
     });
 

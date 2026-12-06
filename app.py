@@ -23,6 +23,7 @@ from pathlib import Path
 from contextlib import contextmanager
 import time
 from dotenv import load_dotenv
+from db_schema import init_db
 
 # Load environment variables from .env file
 load_dotenv()
@@ -190,53 +191,10 @@ def ensure_storage():
     
     try:
         with get_db() as conn:
+            # Create / upgrade all tables, columns and indexes (see db_schema.py)
+            init_db(conn)
             cursor = conn.cursor()
-            
-            # Teachers table with password hash
-            cursor.execute('''CREATE TABLE IF NOT EXISTS teachers (
-                id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL, display_name TEXT NOT NULL,
-                is_admin BOOLEAN DEFAULT FALSE,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-            
-            # Classrooms with teacher ownership
-            cursor.execute('''CREATE TABLE IF NOT EXISTS classrooms (
-                id SERIAL PRIMARY KEY, name TEXT NOT NULL, code TEXT UNIQUE NOT NULL,
-                exam_mode BOOLEAN DEFAULT FALSE,
-                registration_locked BOOLEAN DEFAULT FALSE,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-            
-            # Students with classroom assignment and real names
-            cursor.execute('''CREATE TABLE IF NOT EXISTS students (
-                id SERIAL PRIMARY KEY, student_id TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL, name TEXT NOT NULL,
-                classroom_id INTEGER REFERENCES classrooms(id),
-                is_pre_registered BOOLEAN DEFAULT FALSE,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
-            
-            # Sessions with active login tracking
-            cursor.execute('''CREATE TABLE IF NOT EXISTS sessions (
-                id SERIAL PRIMARY KEY, student_id TEXT UNIQUE NOT NULL REFERENCES students(student_id),
-                status TEXT DEFAULT 'idle', language TEXT DEFAULT 'python', code TEXT DEFAULT '',
-                locked BOOLEAN DEFAULT FALSE, verified BOOLEAN DEFAULT FALSE, verified_at TIMESTAMP,
-                verified_by TEXT, last_active TIMESTAMP, last_saved TIMESTAMP,
-                last_snapshot_at TIMESTAMP, warning_count INTEGER DEFAULT 0,
-                tab_switches INTEGER DEFAULT 0, current_file TEXT, exam_mode TEXT DEFAULT 'default',
-                active_socket_id TEXT)''')
-            
-            # Versions table
-            cursor.execute('''CREATE TABLE IF NOT EXISTS versions (
-                id SERIAL PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id),
-                version INTEGER NOT NULL, filename TEXT NOT NULL, saved_at TIMESTAMP NOT NULL,
-                reason TEXT DEFAULT 'autosave', language TEXT NOT NULL, code TEXT NOT NULL)''')
-            
-            # Create indexes for performance
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_versions_session_version ON versions(session_id, version)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_versions_session_saved_at ON versions(session_id, saved_at)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_sessions_student ON sessions(student_id)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_sessions_active_socket ON sessions(active_socket_id)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_students_classroom ON students(classroom_id)')
-            
+
             # ============ SECURITY: Create default teacher with hashed password ============
             cursor.execute('SELECT COUNT(*) FROM teachers WHERE username = %s', (DEFAULT_TEACHER_USERNAME,))
             if cursor.fetchone()[0] == 0:
@@ -1673,6 +1631,8 @@ def on_teacher_action(data):
 
 # ============ Gunicorn Entry Point ============
 def create_app():
+    # Gunicorn never runs the __main__ block, so set up storage here too.
+    ensure_storage()
     return app
 
 

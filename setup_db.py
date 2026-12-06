@@ -2,6 +2,7 @@ import bcrypt
 import psycopg2
 from dotenv import load_dotenv
 import os
+from db_schema import init_db
 
 load_dotenv()
 DATABASE_URL = os.getenv('DATABASE_URL', 'postgresql://labuser:labpass123@localhost:5432/lab_monitor')
@@ -11,15 +12,15 @@ def hash_password(password):
 
 def setup():
     conn = psycopg2.connect(DATABASE_URL)
-    cursor = conn.cursor()
 
+    # Make sure every table and column exists (works on an empty database)
+    init_db(conn)
+    print("✅ Database tables ready")
+
+    cursor = conn.cursor()
     print("Setting up sample data...")
 
-
-
-
-
-        # Add sample teachers
+    # Add sample teachers
     teachers = [
     ('admin', 'admin123', 'Admin User', True), # Admin account
     ('teacher', '12345', 'Default Teacher', False), # Default teacher

@@ -77,17 +77,14 @@ FLASK_PORT=5001
 
 Never share or commit this file. Use a different `SECRET_KEY` on each machine.
 
-### 5. First start, then sample data
-
-The tables are created when `app.py` starts, so use this order on a fresh database:
+### 5. Create the tables and sample data, then start
 
 ```
-python app.py        # start once so the tables are created, then stop it with Ctrl+C
-python setup_db.py   # add sample teachers, classrooms and students
-python app.py        # start the server for real
+python setup_db.py   # creates all tables, then adds sample teachers, classrooms and students
+python app.py        # start the server
 ```
 
-> Known issue: some columns used by the login code (`is_logged_in`, `online_status`) may be missing from a brand-new database. If student login shows a "database error", see `PROJECT_HANDOVER.md` item B2.
+Both scripts create any missing tables and columns automatically (see `db_schema.py`), so they are safe to run on a new or an existing database. Existing data is never changed.
 
 ### 6. Connect
 
@@ -122,7 +119,8 @@ Default passwords are listed in `setup_db.py`. Treat them as public and replace 
 
 ```
 app.py              backend: routes, WebSocket events, database, code execution, admin
-setup_db.py         sample data (run after tables exist)
+db_schema.py        database tables and upgrades (init_db), used by app.py and setup_db.py
+setup_db.py         creates tables and sample data
 reset_passwords.py  password reset helper
 templates/          login, student_portal, student, teacher, monitoring, admin pages
 static/lib/         locally installed JS libraries (socket.io-client, monaco-editor)
@@ -143,7 +141,7 @@ requirements.txt    Python dependencies
 | Problem | What to check |
 |---|---|
 | App hangs on start | PostgreSQL is not running |
-| Database error on login | Credentials in `.env`; missing columns (see step 5) |
+| Database error on login | Credentials in `.env`; PostgreSQL running |
 | Other PCs cannot connect | Same network, correct IP, firewall allows port 5001 |
 | Editor looks plain with a "fallback" message | Offline mode: the Monaco editor could not load; typing still works |
 | Student cannot log in | Student is not registered, wrong classroom code, or already logged in elsewhere |

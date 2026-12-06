@@ -21,7 +21,9 @@ from dotenv import load_dotenv
 from db_schema import init_db
 
 load_dotenv()
-DATABASE_URL = os.getenv('DATABASE_URL', 'postgresql://labuser:labpass123@localhost:5432/lab_monitor')
+DATABASE_URL = os.getenv('DATABASE_URL', '')
+if not DATABASE_URL:
+    sys.exit("❌ DATABASE_URL is missing in .env (see README).")
 
 SECTIONS = ['A1', 'A2', 'A3', 'A4']
 STUDENTS_PER_SECTION = 20

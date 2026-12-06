@@ -25,6 +25,14 @@ import time
 from dotenv import load_dotenv
 from db_schema import init_db, VIOLATION_COLUMNS, COUNTER_COLUMNS
 
+# Log messages contain emoji. When output goes to a file or another program,
+# Windows uses an old encoding that cannot show them and the app would crash.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # Load environment variables from .env file
 load_dotenv()
 
@@ -40,8 +48,16 @@ from flask_socketio import SocketIO, emit, join_room, disconnect
 from werkzeug.security import generate_password_hash, check_password_hash   
 
 # ============ SECURITY: Load secrets from .env ============
-SECRET_KEY = os.getenv('SECRET_KEY', 'CHANGE-THIS-IMMEDIATELY-IN-PRODUCTION-xyz789')
-DATABASE_URL = os.getenv('DATABASE_URL', 'postgresql://labuser:labpass123@localhost:5432/lab_monitor')
+# No built-in fallbacks: a default secret or password in public code is no secret.
+SECRET_KEY = os.getenv('SECRET_KEY', '')
+DATABASE_URL = os.getenv('DATABASE_URL', '')
+if len(SECRET_KEY) < 32 or SECRET_KEY.startswith('CHANGE-THIS'):
+    sys.exit("❌ SECRET_KEY is missing or too short in .env (see README, 'Generate a secret key').")
+if not DATABASE_URL:
+    sys.exit("❌ DATABASE_URL is missing in .env (see README, 'Create a .env file').")
+if 'labpass123' in DATABASE_URL:
+    print("⚠️  WARNING: the database password is the old public default 'labpass123'. "
+          "Run: python tools/rotate_db_password.py")
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -568,6 +584,33 @@ RUN_QUEUE_WAIT_SECONDS = 20
 _runs_in_progress = 0          # green threads are cooperative, so a plain counter is safe
 _students_running = set()
 
+# Windows: run student programs as a restricted account (created by
+# tools/setup_runner.ps1) inside a Job Object. Without the account, programs
+# still get the Job Object limits but run as the server's own user.
+if os.name == "nt":
+    import sandbox_win
+RUNNER_USER = os.getenv("LAB_RUNNER_USER", "")
+RUNNER_PASSWORD = os.getenv("LAB_RUNNER_PASSWORD", "")
+RUNNER_HOME = Path(os.getenv("LAB_RUNNER_HOME", r"C:\LabRunner"))
+RUNNER_SLOTS = int(os.getenv("LAB_RUNNER_SLOTS", "8"))
+USE_RUNNER_ACCOUNT = bool(os.name == "nt" and RUNNER_USER and RUNNER_PASSWORD
+                          and (RUNNER_HOME / "python" / "python.exe").exists())
+if USE_RUNNER_ACCOUNT:
+    MAX_CONCURRENT_RUNS = min(MAX_CONCURRENT_RUNS, RUNNER_SLOTS)
+    print(f"🔒 Student code runs as the restricted account '{RUNNER_USER}'.")
+elif os.name == "nt":
+    print("⚠️  Student code runs as the server's own user (with limits). "
+          "Run tools/setup_runner.ps1 as administrator to use a restricted account.")
+_free_slots = list(range(RUNNER_SLOTS))
+# Set when Windows refuses the restricted account's sign-in. From then on no
+# code runs (rather than retrying, which locks the account, or running code
+# unprotected) until the setup is fixed and the server restarted.
+_runner_account_error = None
+_ACCOUNT_LOGON_ERRORS = {1326: "wrong password", 1909: "account locked", 1331: "account disabled",
+                         1327: "account restriction", 1385: "sign-in type not allowed",
+                         1907: "password must be changed", 1330: "password expired"}
+COMPILE_MEMORY_MB = 1024
+
 
 def _sandbox_env(workdir):
     """Only what compilers and interpreters need; nothing from the server's settings."""
@@ -636,11 +679,15 @@ def _read_capped(path):
     return text
 
 
-def _run_limited(cmd, workdir, timeout, stdin_text="", limit_memory=True):
+def _run_limited(cmd, workdir, timeout, stdin_text="", limit_memory=True,
+                 memory_mb=None, max_processes=1):
     """Run cmd in workdir; returns (stdout, stderr, return_code, problem or None)."""
     workdir = Path(workdir)
     out_path, err_path, in_path = workdir / ".stdout", workdir / ".stderr", workdir / ".stdin"
     in_path.write_text(stdin_text or "", encoding="utf-8")
+    if os.name == "nt":
+        return _run_in_job(cmd, workdir, timeout, in_path, out_path, err_path,
+                           memory_mb or RUN_MEMORY_MB, max_processes)
 
     kwargs = {"cwd": str(workdir), "env": _sandbox_env(workdir)}
     if os.name == "nt":
@@ -672,38 +719,85 @@ def _run_limited(cmd, workdir, timeout, stdin_text="", limit_memory=True):
     return _read_capped(out_path), _read_capped(err_path), proc.returncode if proc.returncode is not None else -1, problem
 
 
+def _run_in_job(cmd, workdir, timeout, in_path, out_path, err_path, memory_mb, max_processes):
+    """Windows: run inside a Job Object (memory, process count, CPU time; all killed at the end),
+    as the restricted account when it is set up."""
+    limits = dict(memory_bytes=memory_mb * 1024 * 1024, max_processes=max_processes,
+                  cpu_seconds=timeout + 1)
+    problem = None
+    with open(in_path, "rb") as fin, open(out_path, "wb") as fout, open(err_path, "wb") as ferr:
+        if USE_RUNNER_ACCOUNT:
+            proc = sandbox_win.JobProcess(cmd, str(workdir), _sandbox_env(workdir), fin, fout, ferr,
+                                          user=RUNNER_USER, password=RUNNER_PASSWORD, **limits)
+        else:
+            proc = sandbox_win.LocalJobProcess(cmd, str(workdir), _sandbox_env(workdir), fin, fout, ferr, **limits)
+        try:
+            started = time.time()
+            while (code := proc.poll()) is None:
+                if time.time() - started > timeout:
+                    problem = f"⏱️ Stopped: took longer than {timeout} seconds (infinite loop, or waiting for input that was not given?)"
+                elif out_path.stat().st_size + err_path.stat().st_size > 4 * MAX_OUTPUT_BYTES:
+                    problem = "📜 Stopped: printed too much output"
+                if problem:
+                    proc.kill()
+                    break
+                socketio.sleep(0.05)
+            for _ in range(100):                     # give the kill a moment to finish
+                if (code := proc.poll()) is not None:
+                    break
+                socketio.sleep(0.02)
+            if not problem and proc.hit_memory_limit():
+                problem = f"💾 Stopped: used more than {memory_mb} MB of memory"
+        finally:
+            proc.close()
+    return _read_capped(out_path), _read_capped(err_path), code if code is not None else -1, problem
+
+
+def _tool(name):
+    """Full path of a compiler or runtime, so the restricted account need not search PATH."""
+    return shutil.which(name) or name
+
+
 def _build_and_run(language, code, stdin_text, workdir):
     """Compile if needed, then run. Returns (stdout, stderr, return_code)."""
     workdir = Path(workdir)
     if language == "python":
         (workdir / "main.py").write_text(code, encoding="utf-8")
         # -I: ignore PYTHON* settings and the user site folder; -X utf8: UTF-8 output everywhere
-        cmd = [sys.executable, "-I", "-X", "utf8", "-u", "main.py"]
-        limit_memory = True
+        # Not the venv's python.exe: on Windows that is a launcher that starts a second
+        # process (blocked by the one-process limit) and it would expose the server's packages.
+        python = (str(RUNNER_HOME / "python" / "python.exe") if USE_RUNNER_ACCOUNT
+                  else getattr(sys, "_base_executable", sys.executable))
+        cmd = [python, "-I", "-X", "utf8", "-u", "main.py"]
+        limit_memory, memory_mb = True, RUN_MEMORY_MB
     elif language in ("c", "cpp"):
         ext, compiler = ("c", "gcc") if language == "c" else ("cpp", "g++")
         (workdir / f"main.{ext}").write_text(code, encoding="utf-8")
         binary = "main.exe" if os.name == "nt" else "main"
-        out, err, rc, problem = _run_limited([compiler, f"main.{ext}", "-O1", "-o", binary], workdir,
-                                             COMPILE_TIMEOUT_SECONDS, limit_memory=False)
+        out, err, rc, problem = _run_limited([_tool(compiler), f"main.{ext}", "-O1", "-o", binary], workdir,
+                                             COMPILE_TIMEOUT_SECONDS, limit_memory=False,
+                                             memory_mb=COMPILE_MEMORY_MB, max_processes=16)
         if problem or rc != 0:
             return "", f"🔴 Compilation Error:\n{problem or err or out}", rc
         cmd = [str(workdir / binary)]
-        limit_memory = True
+        limit_memory, memory_mb = True, RUN_MEMORY_MB
     elif language == "java":
         (workdir / "Main.java").write_text(code, encoding="utf-8")
-        out, err, rc, problem = _run_limited(["javac", "-encoding", "UTF-8", "Main.java"], workdir,
-                                             COMPILE_TIMEOUT_SECONDS, limit_memory=False)
+        out, err, rc, problem = _run_limited([_tool("javac"), "-J-Xmx512m", "-encoding", "UTF-8", "Main.java"],
+                                             workdir, COMPILE_TIMEOUT_SECONDS, limit_memory=False,
+                                             memory_mb=COMPILE_MEMORY_MB, max_processes=16)
         if problem or rc != 0:
             return "", f"🔴 Compilation Error:\n{problem or err or out}", rc
         # The JVM reserves far more address space than it uses, so cap its heap
         # instead of the OS limit; the memory watcher still applies.
-        cmd = ["java", f"-Xmx{RUN_MEMORY_MB // 2}m", "-Dfile.encoding=UTF-8", "Main"]
-        limit_memory = False
+        cmd = [_tool("java"), f"-Xmx{RUN_MEMORY_MB // 2}m", "-Xss8m", "-XX:+UseSerialGC",
+               "-Dfile.encoding=UTF-8", "Main"]
+        limit_memory, memory_mb = False, RUN_MEMORY_MB * 2   # the JVM itself needs room beyond the heap
     else:
         return "", f"❌ Unsupported language: {language}", -1
 
-    stdout, stderr, rc, problem = _run_limited(cmd, workdir, RUN_TIMEOUT_SECONDS, stdin_text, limit_memory)
+    stdout, stderr, rc, problem = _run_limited(cmd, workdir, RUN_TIMEOUT_SECONDS, stdin_text, limit_memory,
+                                               memory_mb=memory_mb)
     if problem:
         stderr = (stderr + "\n" if stderr else "") + problem
     return stdout, stderr, rc
@@ -714,7 +808,7 @@ def execute_code(language, code, stdin_text=""):
     if language == "python" and ("tkinter" in code or "turtle" in code):
         return "", "⚠️ tkinter and turtle are not supported in this environment. GUI applications cannot run on a server.", -1
 
-    global _runs_in_progress
+    global _runs_in_progress, _runner_account_error
     waited = 0.0
     while _runs_in_progress >= MAX_CONCURRENT_RUNS:
         if waited >= RUN_QUEUE_WAIT_SECONDS:
@@ -722,19 +816,54 @@ def execute_code(language, code, stdin_text=""):
         socketio.sleep(0.2)
         waited += 0.2
 
+    if _runner_account_error:
+        return "", ("🚫 Running code is switched off: the server's restricted account could not sign in "
+                    f"({_runner_account_error}). Ask your teacher to re-run tools/setup_runner.ps1 "
+                    "and restart the server."), -1
+
     _runs_in_progress += 1
-    workdir = tempfile.mkdtemp(prefix="lab_exec_")
+    slot = None
+    if USE_RUNNER_ACCOUNT:
+        # Fixed folders the account may write to; the firewall blocks programs started from them
+        slot = _free_slots.pop()
+        workdir = str(RUNNER_HOME / "work" / f"slot{slot}")
+        _empty_folder(workdir)
+    else:
+        workdir = tempfile.mkdtemp(prefix="lab_exec_")
     try:
         return _build_and_run(language, code, stdin_text, workdir)
     except FileNotFoundError as e:
         missing = e.filename if e.filename else "compiler/interpreter"
         return "", f"❌ Compiler/Interpreter not found: {missing}. Please ensure gcc/g++/javac/python is installed.", -1
+    except OSError as e:
+        reason = _ACCOUNT_LOGON_ERRORS.get(getattr(e, "winerror", None))
+        if USE_RUNNER_ACCOUNT and reason:
+            _runner_account_error = reason
+            print(f"❌ Restricted account '{RUNNER_USER}' cannot sign in ({reason}); code running is switched off.")
+            return execute_code(language, code, stdin_text)   # returns the "switched off" message
+        print(f"❌ Execution exception: {type(e).__name__}: {e}")
+        return "", f"❌ Execution error: {str(e)}", -1
     except Exception as e:
         print(f"❌ Execution exception: {type(e).__name__}: {e}")
         return "", f"❌ Execution error: {str(e)}", -1
     finally:
         _runs_in_progress -= 1
-        shutil.rmtree(workdir, ignore_errors=True)
+        if slot is None:
+            shutil.rmtree(workdir, ignore_errors=True)
+        else:
+            _empty_folder(workdir)
+            _free_slots.append(slot)
+
+
+def _empty_folder(folder):
+    for entry in Path(folder).iterdir():
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            try:
+                entry.unlink()
+            except OSError:
+                pass
 
 
 def login_required(role):
@@ -1867,16 +1996,23 @@ def create_app():
 
 
 # ============ ADMIN PANEL ============
-ADMIN_USERNAME = "admin"
-ADMIN_PASSWORD_HASH = bcrypt.hashpw("admin123".encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+# The admin password comes from .env (ADMIN_PASSWORD); without it the admin page stays closed.
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
+_admin_password = os.getenv("ADMIN_PASSWORD", "")
+ADMIN_PASSWORD_HASH = (bcrypt.hashpw(_admin_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+                       if _admin_password else None)
+del _admin_password
 
 @app.route('/admin/login', methods=['GET', 'POST'])
 def admin_login():
     if request.remote_addr not in ('127.0.0.1', '::1'):
         abort(404)
+    if not ADMIN_PASSWORD_HASH:
+        return render_template('admin.html', page='login',
+                               error="The admin page is off: add ADMIN_PASSWORD=... to .env and restart the server.")
     if request.method == 'POST':
-        username = request.form.get('username')
-        password = request.form.get('password')
+        username = request.form.get('username') or ''
+        password = request.form.get('password') or ''
         if username == ADMIN_USERNAME and bcrypt.checkpw(password.encode('utf-8'), ADMIN_PASSWORD_HASH.encode('utf-8')):
             session['admin_logged_in'] = True
             return redirect('/admin')

@@ -31,6 +31,7 @@ Students get a simple browser workspace where they write and run C, C++, Java an
 | Program input (`input()`, `scanf`, `Scanner`) via the "Program input" box | Tested |
 | Each student's last run (input, output, errors) on the teacher's detail panel | Tested |
 | Code runs with time, memory and output limits, a clean environment, and at most 4 programs at once | Tested on Windows |
+| Windows: student code (and compiling) runs as the restricted `labrunner` account: no access to the project folder, no network | Tested |
 | Fully offline code editor (Monaco served from `static/lib`) | Tested |
 | Light/dark mode switch (bottom-left) and mouse-following background | Tested |
 
@@ -87,9 +88,30 @@ python -c "import secrets; print(secrets.token_hex(32))"
 SECRET_KEY="paste_the_generated_key_here"
 DATABASE_URL=postgresql://labuser:your-password@localhost:5432/lab_monitor
 FLASK_PORT=5001
+ADMIN_PASSWORD=choose-an-admin-password
 ```
 
 Never share or commit this file. Use a different `SECRET_KEY` on each machine.
+The app refuses to start without `SECRET_KEY` (32+ characters) and `DATABASE_URL`; without `ADMIN_PASSWORD` the admin page stays closed.
+
+To give the database user a long random password (saved straight into `.env`):
+
+```
+python tools/rotate_db_password.py                  # uses the current password from .env
+python tools/rotate_db_password.py --as-superuser   # if that password no longer works: asks for the 'postgres' password
+```
+
+### 5b. Windows: run student code under a restricted account (recommended)
+
+Close `.env` in any editor, then in PowerShell opened with **Run as administrator**:
+
+```
+powershell -ExecutionPolicy Bypass -File tools\setup_runner.ps1
+```
+
+This creates a hidden local account `labrunner` (random password, stored only in `.env`), copies Python to `C:\LabRunner`, blocks the account from the project folder, and adds Windows Firewall rules so student programs (that Python, Java, compiled C/C++) have no network. Restart the server; it prints `Student code runs as the restricted account 'labrunner'`. Undo with `tools\setup_runner.ps1 -Uninstall`.
+
+Without it, student code still runs with all the limits below, but as the server's own Windows user.
 
 ### 6. Create the tables and sample data, then start
 
@@ -159,8 +181,10 @@ requirements.txt    Python dependencies
 
 - Program input must be typed into the "Program input" box before pressing Run; it is not interactive while the program runs.
 - GUI programs (tkinter, turtle) and matplotlib graphs cannot run on the server.
-- Student code runs with limits (5 s, 256 MB, 64 KB output, no server settings or passwords in its environment, whole process tree killed), but **as the same OS user as the server**, so it can still read files that user can read (including `.env`). For real isolation, run the server under a low-privilege account or in a container.
-- The admin login is fixed in `app.py` (`admin` / `admin123`) and only works from the server computer. Change it before real use.
+- Student code runs in a Windows Job Object: 5 s, 256 MB, one process (it cannot start other programs), 64 KB output, no server settings in its environment, everything killed at the end. With step 5b it also runs as `labrunner`, which cannot read the project folder and has no network.
+- `labrunner` can still read what every Windows user can read, and write to shared places such as `C:\Users\Public`. Keep exam material out of those.
+- The firewall rules block network access for the server's Java for every user, not only students.
+- If the `labrunner` sign-in ever fails (for example `.env` was overwritten), running code switches off with a message until `setup_runner.ps1` is run again and the server restarted.
 - Copy-paste and developer-tools checks happen in the browser and are a deterrent, not a guarantee.
 - The server must stay on for the whole session; if it crashes, active sessions are lost.
 - No internet means no `pip install` during a session. Install everything beforehand.
@@ -179,8 +203,7 @@ requirements.txt    Python dependencies
 
 ## Roadmap
 
-1. Run student code under a separate low-privilege OS account or container.
-2. Move the admin password out of the code.
-3. Automated tests in the repository.
+1. Automated tests in the repository.
+2. Load test with a full lab (80 students).
 
 Details are in `PROJECT_HANDOVER.md`.

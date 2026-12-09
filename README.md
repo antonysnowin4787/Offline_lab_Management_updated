@@ -88,9 +88,6 @@ folder** and has **no network** (Windows Firewall rules).
 
 ## How it works
 
-For the full explanation of every part and how they connect, see
-**[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
-
 ```mermaid
 flowchart LR
     subgraph Lab["Lab computers (browsers)"]
@@ -310,7 +307,7 @@ static/css, static/js  light/dark theme and interactive background
 static/lib/            locally installed JS libraries (socket.io-client, monaco-editor)
 tools/                 setup_runner.ps1 (restricted account), rotate_db_password.py
 tests/                 automated tests; tests/load/ the load test
-docs/                  how it works, screenshots, project history
+docs/                  screenshots and project history
 ```
 
 ## Known limitations
